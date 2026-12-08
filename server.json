@@ -1,0 +1,152 @@
+{
+  "authCollection": "users",
+  "tables": {
+    "short_links": [
+      "id",
+      "key",
+      "url",
+      "title",
+      "description",
+      "image_asset_id",
+      "image_url",
+      "proxy",
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "utm_term",
+      "utm_content",
+      "has_password",
+      "expires_at",
+      "expired_url",
+      "ios_url",
+      "android_url",
+      "geo_json",
+      "folder_id",
+      "tags_json",
+      "comments",
+      "do_index",
+      "public_stats",
+      "clicks_count",
+      "last_clicked_at",
+      "disabled_at",
+      "archived_at",
+      "created",
+      "updated"
+    ],
+    "link_clicks": [
+      "id",
+      "link_id",
+      "key",
+      "country",
+      "device",
+      "os",
+      "browser",
+      "referer",
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "utm_term",
+      "utm_content",
+      "qr",
+      "bot",
+      "created"
+    ],
+    "link_tags": [
+      "id",
+      "name",
+      "color",
+      "created",
+      "updated"
+    ],
+    "link_folders": [
+      "id",
+      "name",
+      "description",
+      "created",
+      "updated"
+    ],
+    "utm_templates": [
+      "id",
+      "name",
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "utm_term",
+      "utm_content",
+      "created",
+      "updated"
+    ],
+    "link_assets": [
+      "id",
+      "link_id",
+      "kind",
+      "sha256",
+      "mime_type",
+      "size_bytes",
+      "archived_at",
+      "created",
+      "updated"
+    ],
+    "link_audit_events": [
+      "id",
+      "link_id",
+      "event_type",
+      "actor",
+      "reported_agent",
+      "detail_json",
+      "created"
+    ]
+  },
+  "public": {
+    "collections": [
+      "short_links",
+      "link_clicks",
+      "link_tags",
+      "link_folders",
+      "utm_templates",
+      "link_assets",
+      "link_audit_events"
+    ]
+  },
+  "timeoutMs": 2000,
+  "maxRows": 500,
+  "maxBytes": 1048576,
+  "tracing": {
+    "enabled": false,
+    "service": "pocketcontext-links",
+    "delivery": "buffer",
+    "captureSql": true,
+    "maxBytes": 16777216
+  },
+  "search": {
+    "maxIndexBytes": 8388608,
+    "cacheBytes": 67108864,
+    "indexes": {
+      "links": {
+        "collection": "short_links",
+        "columns": [
+          "key",
+          "url",
+          "title",
+          "comments"
+        ],
+        "snippetColumn": "url"
+      },
+      "tags": {
+        "collection": "link_tags",
+        "columns": [
+          "name"
+        ],
+        "snippetColumn": "name"
+      },
+      "folders": {
+        "collection": "link_folders",
+        "columns": [
+          "name",
+          "description"
+        ],
+        "snippetColumn": "name"
+      }
+    }
+  }
+}
