@@ -103,6 +103,12 @@ export function takeLoginReturn(): string | null {
   }
 }
 
+export function isDropCallbackHash(hash: string): boolean {
+  if (!hash.startsWith("#") || hash.startsWith("#/")) return false;
+  const params = new URLSearchParams(hash.slice(1));
+  return Boolean(params.get("code") && params.get("state"));
+}
+
 export function rememberDropReturn(hash = location.hash): void {
   if (!hash.startsWith("#/")) return;
   try {

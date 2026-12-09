@@ -33,8 +33,10 @@ import { LinkModal } from "./features/LinkModal";
 import { QRModal } from "./features/QRModal";
 import {
   browserNavigation,
+  isDropCallbackHash,
   isSigninHash,
   oauthTargetFromHash,
+  takeDropReturn,
 } from "./oauthReturn";
 import { parseRoute, routeToHash, type AppRoute } from "./routes";
 
@@ -104,6 +106,25 @@ export default function App() {
       window.removeEventListener("hashchange", syncHash);
     };
   }, []);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    const cleanDropCallbackHash = () => {
+      if (!isDropCallbackHash(window.location.hash)) return;
+      const nextHash = takeDropReturn() || "#/";
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search + nextHash,
+      );
+      setHash(nextHash);
+    };
+    cleanDropCallbackHash();
+    window.addEventListener("hashchange", cleanDropCallbackHash);
+    return () => {
+      window.removeEventListener("hashchange", cleanDropCallbackHash);
+    };
+  }, [signedIn]);
 
   useEffect(() => {
     if (!signinHash || oauthTarget) return;
