@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -181,12 +182,40 @@ func TestRejectOtherFTSShapes(t *testing.T) {
 
 func TestRunningCancellationAndPoolRecovery(t *testing.T) {
 	e, db, _, _ := fixture(t, Limits{})
-	if _, err := db.Exec(`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<10000) INSERT INTO documents SELECT 'bulk'||n,'alpha','alpha body' FROM seq; INSERT INTO documents_search(record_id,title,body) SELECT id,title,body FROM documents WHERE id LIKE 'bulk%'`); err != nil {
+	if _, err := db.Exec(`WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<100) INSERT INTO documents SELECT 'bulk'||n,'alpha','alpha body' FROM seq; INSERT INTO documents_search(record_id,title,body) SELECT id,title,body FROM documents WHERE id LIKE 'bulk%'`); err != nil {
 		t.Fatal(err)
 	}
-	e.limits.Timeout = time.Millisecond
+	const workers = 4
+	e.db.SetMaxOpenConns(workers)
+	e.db.SetMaxIdleConns(workers)
+	var slow atomic.Bool
+	conns := make([]*sql.Conn, 0, workers)
+	for i := 0; i < workers; i++ {
+		conn, err := e.db.Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = conn.Raw(func(raw any) error {
+			return raw.(readConn).c.RegisterFunc("pocketcontext_utf8_valid", func(value string) bool {
+				if slow.Load() {
+					time.Sleep(5 * time.Millisecond)
+				}
+				return utf8.ValidString(value)
+			}, true)
+		})
+		if err != nil {
+			conn.Close()
+			t.Fatal(err)
+		}
+		conns = append(conns, conn)
+	}
+	for _, conn := range conns {
+		conn.Close()
+	}
+	slow.Store(true)
+	e.limits.Timeout = 15 * time.Millisecond
 	var wg sync.WaitGroup
-	for n := 0; n < 4; n++ {
+	for n := 0; n < workers; n++ {
 		wg.Go(func() {
 			if _, err := e.Search(context.Background(), "docs", "alpha", 0); !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("running deadline: %v", err)
@@ -194,6 +223,7 @@ func TestRunningCancellationAndPoolRecovery(t *testing.T) {
 		})
 	}
 	wg.Wait()
+	slow.Store(false)
 	e.limits.Timeout = 2 * time.Second
 	if _, err := e.Search(context.Background(), "docs", "alpha", 1); err != nil {
 		t.Fatalf("recovery: %v", err)
