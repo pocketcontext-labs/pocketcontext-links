@@ -67,8 +67,8 @@ var Text = appserver.Text{
 	LegacyRecreateHint: "Use the release that created it, or start a new project with `pocketcontext-links init --db NEW_PATH`",
 	OAuthResourceName:  "PocketContext Links",
 	OAuthConsent: appserver.OAuthConsentText{
-		ConnectionsHTML: `<p>These apps can read, search, query, create, edit, layout, publish, and archive your link pages and inspect analytics and visitor entries through MCP tools. Revoke access to disconnect an app.</p>`,
-		RequestHTML:     `<p><strong>{{.Name}}</strong> is asking to read, search, query, create, edit, publish, unpublish, and archive link pages and inspect insights and entries in this workspace.</p><p>This does not grant server administration, shell, or arbitrary file access.</p>`,
+		ConnectionsHTML: `<p>These apps can read, search, query, create, edit, pause, and archive your short links, tags, folders, and UTM templates and inspect click analytics through MCP tools. Revoke access to disconnect an app.</p>`,
+		RequestHTML:     `<p><strong>{{.Name}}</strong> is asking to read, search, query, create, edit, pause, archive, and delete short links, tags, folders, and UTM templates and inspect click analytics in this workspace.</p><p>This does not grant server administration, shell, or arbitrary file access.</p>`,
 		SignInHTML:      `If you are not signed in, open your fresh {{.Product}} sign-in link in another tab of this browser, then return here. You can also <a href="/" target="_blank" rel="noopener">open PocketContext Links</a> and sign in.`,
 		Page: appserver.OAuthPage{
 			CSS:             oauthPageCSS,
@@ -87,32 +87,42 @@ var Text = appserver.Text{
 // The OAuth consent page's strict CSP loads no external images or fonts, so the
 // logo is inline SVG and typography uses system sans-serif matching Forms' UI.
 // No text is under 16px so iOS Safari never zooms on focus.
-const oauthBrandHTML = `<div class="links-brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8" fill="#182026"/><rect x="7" y="7" width="8" height="8" rx="2.2" fill="#ffffff"/><rect x="17" y="7" width="8" height="8" rx="2.2" fill="#c8f169"/><rect x="7" y="17" width="18" height="8" rx="2.2" fill="#ffffff" opacity="0.88"/></svg><div><span>PocketContext</span><strong>Links</strong></div></div>`
+const oauthBrandHTML = `<div class="product-brand links-brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8" fill="#275d45"/><rect x="7" y="7" width="8" height="8" rx="2.2" fill="#ffffff"/><rect x="17" y="7" width="8" height="12" rx="2.2" fill="#ffffff" opacity="0.88"/><rect x="7" y="17" width="8" height="8" rx="2.2" fill="#ffffff" opacity="0.72"/><rect x="17" y="21" width="8" height="4" rx="1.8" fill="#ffffff" opacity="0.95"/></svg><div class="product-wordmark"><span class="product-family">PocketContext</span> <span class="product-app">Links</span></div></div>`
 
-const oauthPageCSS = `:root{color-scheme:light}
+const oauthPageCSS = `:root{color-scheme:light dark;--pc-bg:#f8f9fa;--pc-surface:#ffffff;--pc-surface-subtle:#f1f3f5;--pc-border:#e2e6ea;--pc-border-strong:#cbd2d9;--pc-text:#182026;--pc-text-muted:#5c6b77;--pc-accent:#275d45;--pc-accent-hover:#1f4c38;--pc-accent-text:#ffffff;--pc-danger:#b42318;--pc-danger-soft:#fef3f2}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html{background:#f8f9fa}
-body{margin:0 auto;min-height:100dvh;max-width:420px;padding:36px 24px;display:flex;flex-direction:column;justify-content:center;background:radial-gradient(ellipse at 50% 20%,#275d450d,transparent 65%);color:#43505b;font:16px/1.6 Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}
-.links-brand{display:inline-flex;align-items:center;gap:10px;margin-bottom:28px}
-.links-brand svg{display:block;flex-shrink:0}
-.links-brand span{display:block;color:#182026;font:600 16px/1.2 Inter,ui-sans-serif,sans-serif;letter-spacing:-.2px}
-.links-brand strong{display:block;margin-top:2px;color:#275d45;font:600 12px/1.1 Inter,ui-sans-serif,sans-serif;letter-spacing:.16em;text-transform:uppercase}
-h1{margin:0 0 18px;color:#182026;font:600 28px/1.2 Inter,ui-sans-serif,sans-serif;letter-spacing:-.5px}
-p{margin:0 0 14px}
-p strong{color:#182026;font-weight:600}
-small{display:block;margin:0 0 24px;color:#5c6b77;font-size:16px}
+html{min-height:100dvh;display:flex;flex-direction:column;align-items:center;padding:24px 16px;background:var(--pc-bg);-webkit-font-smoothing:antialiased}
+body{width:100%;max-width:448px;margin:auto 0;padding:28px 24px 24px;background:var(--pc-surface);border:1px solid var(--pc-border);border-radius:14px;box-shadow:0 1px 2px rgba(16,24,40,.05),0 12px 28px -12px rgba(16,24,40,.14);color:var(--pc-text-muted);font:16px/1.6 Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
+.product-brand{display:flex;align-items:center;gap:12px;padding-bottom:18px;margin-bottom:20px;border-bottom:1px solid var(--pc-border)}
+.product-brand svg{display:block;flex-shrink:0}
+.product-wordmark{display:flex;flex-direction:column;gap:2px;line-height:1.15}
+.product-family{color:var(--pc-text);font-size:16px;font-weight:600;letter-spacing:-.01em}
+.product-app{color:var(--pc-accent);font-size:16px;font-weight:600;letter-spacing:.12em;text-transform:uppercase}
+h1{margin:0 0 14px;color:var(--pc-text);font:600 24px/1.25 Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;letter-spacing:-.02em}
+p{margin:0 0 12px}
+p strong{color:var(--pc-text);font-weight:600}
+small{display:block;margin:16px 0 22px;padding:12px 14px;background:var(--pc-surface-subtle);border:1px solid var(--pc-border);border-radius:8px;color:var(--pc-text);font:16px/1.45 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;overflow-wrap:anywhere}
+code{font:16px ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;color:var(--pc-text)}
 button,a{font:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-button{cursor:pointer}
+button{cursor:pointer;transition:background-color .15s,border-color .15s}
 button:disabled{opacity:.6;cursor:wait}
-a{color:#275d45}
-#approve,#signin{display:block;width:100%;padding:12px 18px;border:0;border-radius:8px;background:#275d45;color:#ffffff;font-weight:550;text-align:center;text-decoration:none}
-#approve:hover,#signin:hover{background:#1f4c38}
-#deny{display:block;margin:8px auto 0;padding:10px 12px;border:0;background:none;color:#5c6b77;text-decoration:underline}
-#message{margin:14px 0;color:#b42318;white-space:pre-wrap}
+a{color:var(--pc-accent);font-weight:500;text-underline-offset:3px}
+a:hover{color:var(--pc-accent-hover)}
+#approve,#signin{display:block;width:100%;padding:12px 18px;border:0;border-radius:8px;background:var(--pc-accent);color:var(--pc-accent-text);font-weight:600;text-align:center;text-decoration:none;box-shadow:0 1px 2px rgba(16,24,40,.08)}
+#approve:hover,#signin:hover{background:var(--pc-accent-hover);color:var(--pc-accent-text)}
+#deny{display:block;width:100%;margin:10px 0 0;padding:11px 18px;border:1px solid var(--pc-border-strong);border-radius:8px;background:var(--pc-surface);color:var(--pc-text);font-weight:500;text-align:center;text-decoration:none}
+#deny:hover{background:var(--pc-surface-subtle)}
+#message{margin:16px 0 0;padding:10px 12px;border-radius:8px;background:var(--pc-danger-soft);color:var(--pc-danger);white-space:pre-wrap}
 #message:empty{display:none}
-#signin+p,#message+p{margin-top:24px;text-align:center}
-button:focus-visible,a:focus-visible{outline:2px solid #275d45;outline-offset:3px}`
+#signin+p,#message+p{margin:20px 0 0;padding-top:16px;border-top:1px solid var(--pc-border);text-align:center}
+#connections{margin:0 0 20px;padding:0;list-style:none;border-top:1px solid var(--pc-border)}
+#connections li{padding:14px 0;border-bottom:1px solid var(--pc-border);color:var(--pc-text)}
+#connections li button,#reload{margin-top:8px;padding:9px 14px;border:1px solid var(--pc-border-strong);border-radius:8px;background:var(--pc-surface);color:var(--pc-text);font-weight:500}
+#connections li button:hover,#reload:hover{background:var(--pc-surface-subtle)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--pc-accent);outline-offset:3px}
+@media (max-width:480px){html{padding:16px 12px}body{padding:22px 18px 20px}}
+@media (prefers-color-scheme:dark){:root{--pc-bg:#111518;--pc-surface:#181d21;--pc-surface-subtle:#20272d;--pc-border:#2c353d;--pc-border-strong:#3d4954;--pc-text:#eef2f5;--pc-text-muted:#98a6b3;--pc-accent:#4c9a76;--pc-accent-hover:#5db089;--pc-accent-text:#0c1712;--pc-danger:#f97066;--pc-danger-soft:#2e1717}body{box-shadow:0 1px 2px rgba(0,0,0,.3),0 16px 36px -12px rgba(0,0,0,.55)}}`
 
 // Observe lists the diagnostic labels of the MCP tools and the routes they call.
 var Observe = mcpobserve.Policy{
