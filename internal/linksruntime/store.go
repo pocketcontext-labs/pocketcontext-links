@@ -130,8 +130,9 @@ func handleRead(app core.App, r *http.Request, op string, input map[string]any) 
 
 	case "custom_domain.get":
 		return map[string]any{
-			"hostname":   customDomain,
-			"manage_url": strings.TrimSpace(os.Getenv("DROP_APP_MANAGE_URL")),
+			"hostname":    customDomain,
+			"manage_url":  strings.TrimSpace(os.Getenv("DROP_APP_MANAGE_URL")),
+			"support_url": strings.TrimSpace(os.Getenv("DROP_APP_SUPPORT_URL")),
 		}, nil
 
 	case "link.list":

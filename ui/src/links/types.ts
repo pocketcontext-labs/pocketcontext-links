@@ -78,6 +78,7 @@ export interface DomainSettings {
 export interface CustomDomainView {
   hostname: string;
   manage_url?: string;
+  support_url?: string;
 }
 
 export interface WorkspaceInfo {
