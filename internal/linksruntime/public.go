@@ -72,7 +72,7 @@ func (l *ipLimiter) allow(remoteAddr string) bool {
 func bindCustomDomainGuard(e *core.ServeEvent) {
 	e.Router.Bind(&hook.Handler[*core.RequestEvent]{
 		Id:       "linksCustomDomainGuard",
-		Priority: -950,
+		Priority: -1100,
 		Func: func(re *core.RequestEvent) error {
 			if !IsCustomDomainRequest(re.Request) {
 				return re.Next()
@@ -80,7 +80,7 @@ func bindCustomDomainGuard(e *core.ServeEvent) {
 			path := re.Request.URL.Path
 			if path == "/" {
 				if re.Request.Method != http.MethodGet && re.Request.Method != http.MethodHead {
-					return re.NotFoundError("Not found.", nil)
+					return writeNeutralNotFound(re)
 				}
 				ds := getDomainSettings(re.App)
 				if ds.RootRedirectURL != "" && validHTTPURL(ds.RootRedirectURL) {
@@ -95,17 +95,26 @@ func bindCustomDomainGuard(e *core.ServeEvent) {
 				return re.Next()
 			}
 			// Block all studio / auth / MCP / internal paths on the custom domain.
-			if strings.HasPrefix(path, "/api/") ||
-				strings.HasPrefix(path, "/oauth/") ||
-				strings.HasPrefix(path, "/bundle/") ||
-				strings.HasPrefix(path, "/_/") ||
-				strings.HasPrefix(path, "/.well-known/") ||
-				path == "/mcp" || path == "/index.html" || path == "/public.html" {
-				return re.NotFoundError("Not found.", nil)
+			if path == "/api" || strings.HasPrefix(path, "/api/") ||
+				path == "/oauth" || strings.HasPrefix(path, "/oauth/") ||
+				path == "/bundle" || strings.HasPrefix(path, "/bundle/") ||
+				path == "/_" || strings.HasPrefix(path, "/_/") ||
+				path == "/.well-known" || strings.HasPrefix(path, "/.well-known/") ||
+				path == "/mcp" || strings.HasPrefix(path, "/mcp/") ||
+				path == "/index.html" || path == "/public.html" {
+				return writeNeutralNotFound(re)
 			}
 			return re.Next()
 		},
 	})
+}
+
+func writeNeutralNotFound(re *core.RequestEvent) error {
+	re.Response.Header().Set("Cache-Control", "no-store")
+	re.Response.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	re.Response.WriteHeader(http.StatusNotFound)
+	_, err := re.Response.Write([]byte("404 page not found\n"))
+	return err
 }
 
 func registerPublicRoutes(e *core.ServeEvent, uiFS fs.FS) {
