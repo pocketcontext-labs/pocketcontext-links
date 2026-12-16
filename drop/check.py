@@ -19,8 +19,8 @@ import zipfile
 import io
 
 
-DOMAIN = "forms.example.test"
-OWNER = "owner@forms.example.test"
+DOMAIN = "links.example.test"
+OWNER = "owner@links.example.test"
 APP = "d-1234567890abcde"
 PUBLIC_ROUTE = "/api/bundle/auth-mode"
 
@@ -170,13 +170,13 @@ class Guest:
         code, _ = self.request(path, private=True, auth=True, method="POST")
         require(code == 200, f"{path} returned {code}")
 
-    def forms_route(self, name, payload):
+    def links_route(self, name, payload):
         code, _ = self.request("/api/context/" + name, method="POST", body=payload)
-        require(code == 401, f"anonymous POST /api/context/{name} returned {code}, expected 401 from Forms's registered route")
+        require(code == 401, f"anonymous POST /api/context/{name} returned {code}, expected 401 from Links's registered route")
 
-    def forms_routes(self):
-        self.forms_route("query", {"sql":"SELECT 1"})
-        self.forms_route("search", {})
+    def links_routes(self):
+        self.links_route("query", {"sql":"SELECT 1"})
+        self.links_route("search", {})
 
     def public_ok(self):
         code, raw = self.request(PUBLIC_ROUTE)
@@ -184,7 +184,7 @@ class Guest:
 
 
 def durable_rows(volume):
-    path = volume / "forms/private/live/data.db"
+    path = volume / "links/private/live/data.db"
     with contextlib.closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         integrity = db.execute("PRAGMA integrity_check").fetchall()
         require(integrity == [("ok",)], f"SQLite integrity check returned {integrity[:1]}")
@@ -199,7 +199,7 @@ def check_trial(binary, scratch):
     source, replica = scratch / "trial", scratch / "paid-replica"
     with Guest(binary, scratch, source, None, CREW_DROP_BOOTSTRAP="1") as guest:
         guest.public_ok()
-        guest.forms_routes()
+        guest.links_routes()
         guest.until(lambda: guest.status()["replication_state"] == "disabled", "local trial")
         owner = durable_rows(source)
         code, raw = guest.request("/hooks/suspend", private=True, method="POST", auth=True)
@@ -223,14 +223,16 @@ def check(binary, scratch):
         require(guest.status()["boot_mode"] == "new", "expected explicit initial enrollment")
         code, _ = guest.request("/status", private=True)
         require(code == 401, "private status accepted an anonymous caller")
-        code, _ = guest.request("/status", auth=True)
-        require(code == 404, "control status is reachable on the public listener")
+        code, body = guest.request("/status", auth=True)
+        require(code in (401, 404) and b"boot_mode" not in body, "control status is reachable on the public listener")
+        code, _ = guest.request("/control/sync", auth=True)
+        require(code == 404, "control endpoint is reachable on the public listener")
         code, _ = guest.request("/ready")
         require(code == 404, "public listener still implements a synthetic readiness route")
         for method, path in (("GET", "/health"), ("POST", "/hooks/start")):
             code, _ = guest.request(path, private=True, auth=True, method=method)
             require(code == 404, f"private listener unexpectedly served {method} {path}")
-        guest.forms_routes()
+        guest.links_routes()
         baseline = durable_rows(source)
         # Native Go hooks and embedded assets require no unpacked pb_hooks cache.
         unpacked_hooks = list(scratch.rglob("pb_hooks/integrity.pb.js"))
@@ -261,13 +263,13 @@ def check(binary, scratch):
 
         guest.until(restore_applied, "platform backup restore receipt")
         guest.public_ok()
-        guest.forms_routes()
+        guest.links_routes()
         require(durable_rows(source) == baseline, "platform restore changed owner or identity")
-    print("PASS first boot, public/private routing, Forms authorization, durable sync and platform_backup_v1 round-trip", flush=True)
+    print("PASS first boot, public/private routing, Links authorization, durable sync and platform_backup_v1 round-trip", flush=True)
 
     # A legacy VM left a broken unpacked hook cache on its durable volume.
     # Recreate that condition and verify the Go binary ignores it cleanly.
-    persistent_cache = source / "forms/app"
+    persistent_cache = source / "links/app"
     if persistent_cache.is_symlink():
         persistent_cache.unlink()
     hook = persistent_cache / "legacy-hook-cache" / "pb_hooks/integrity.pb.js"
@@ -283,7 +285,7 @@ def check(binary, scratch):
             blocked = pool.submit(guest.control, "/hooks/resume")
             guest.until(lambda: guest.status()["hook_waiters"] == 1, "held lifecycle request")
             guest.public_ok()
-            guest.forms_routes()
+            guest.links_routes()
             state = guest.status()
             require(state["boot_mode"] == "local" and state["data_state"] == "ready", "expected a live local database")
             require(not blocked.done() and state["replication_state"] != "ready" and not missing_token.exists(),
@@ -291,15 +293,15 @@ def check(binary, scratch):
             require(durable_rows(source) == baseline, "local restart changed owner or identity")
             guest.control("/control/release?gate=hooks")
             blocked.result(timeout=5)
-    print("PASS local Forms routes recovered from an incomplete cache with a blocked hook and absent AWS token", flush=True)
+    print("PASS local Links routes recovered from an incomplete cache with a blocked hook and absent AWS token", flush=True)
 
     target = scratch / "target"
     with Guest(binary, scratch, target, replica, CREW_DROP_HOLD_RECOVERY="1") as guest:
         with concurrent.futures.ThreadPoolExecutor(3) as pool:
             requests = [
                 pool.submit(guest.public_ok),
-                pool.submit(guest.forms_route, "query", {"sql": "SELECT 1"}),
-                pool.submit(guest.forms_route, "search", {}),
+                pool.submit(guest.links_route, "query", {"sql": "SELECT 1"}),
+                pool.submit(guest.links_route, "search", {}),
             ]
 
             def pending_recovery():
@@ -310,14 +312,14 @@ def check(binary, scratch):
             state = guest.until(pending_recovery, "three pending public requests and a recovery worker")
             require(state["recovery_attempts"] == 1 and state["restore_attempts"] == 0,
                     "cold worker started multiple attempts or bypassed the recovery gate")
-            require(not (target / "forms/private/live/data.db").exists(), "cold start opened a live database early")
+            require(not (target / "links/private/live/data.db").exists(), "cold start opened a live database early")
             guest.control("/control/release?gate=recovery")
             for result in requests:
                 result.result(timeout=30)
         state = guest.status()
         require(state["boot_mode"] == "recovered" and state["restore_attempts"] == state["recovery_attempts"] == 1,
                 "queued requests did not share exactly one restore")
-        guest.forms_routes()
+        guest.links_routes()
         require(durable_rows(target) == baseline, "restored owner or identity differs from source")
     print("PASS three first requests shared one restore; SQLite integrity, owner ID and app binding match", flush=True)
 
@@ -331,7 +333,7 @@ def check(binary, scratch):
         guest.until(lambda: guest.status()["data_state"] == "failed", "missing replica rejection")
         code, _ = guest.request(PUBLIC_ROUTE)
         require(code == 503, f"missing replica served HTTP {code}")
-        require(not any((lost / relative).exists() for relative in ("forms/private/live/data.db", "forms/project/links.db")),
+        require(not any((lost / relative).exists() for relative in ("links/private/live/data.db", "links/project/links.db")),
                 "a failed restore published an empty database")
     print("PASS missing replica refused to seed or serve an established app", flush=True)
 
