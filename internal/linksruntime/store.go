@@ -56,9 +56,10 @@ func recordToShortLink(r *core.Record, canonicalBase, platformBase string) Short
 		IOSURL:        r.GetString("ios_url"),
 		AndroidURL:    r.GetString("android_url"),
 		Geo:           geo,
-		FolderID:      r.GetString("folder_id"),
+		CampaignID:    r.GetString("campaign_id"),
 		TagIDs:        tagIDs,
-		Comments:      r.GetString("comments"),
+		Placements:    []LinkPlacement{},
+		Note:          r.GetString("note"),
 		DoIndex:       r.GetBool("do_index"),
 		PublicStats:   r.GetBool("public_stats"),
 		ClicksCount:   int64(r.GetInt("clicks_count")),
@@ -67,6 +68,81 @@ func recordToShortLink(r *core.Record, canonicalBase, platformBase string) Short
 		ArchivedAt:    r.GetString("archived_at"),
 		Created:       r.GetString("created"),
 		Updated:       r.GetString("updated"),
+	}
+}
+
+func recordToPlacement(r *core.Record) LinkPlacement {
+	return LinkPlacement{
+		ID:       r.Id,
+		LinkID:   r.GetString("link_id"),
+		Channel:  r.GetString("channel"),
+		URL:      r.GetString("url"),
+		Note:     r.GetString("note"),
+		PlacedAt: r.GetString("placed_at"),
+		Created:  r.GetString("created"),
+		Updated:  r.GetString("updated"),
+	}
+}
+
+func loadPlacementsByLinkIDs(app core.App, linkIDs []string) map[string][]LinkPlacement {
+	out := make(map[string][]LinkPlacement, len(linkIDs))
+	if len(linkIDs) == 0 {
+		return out
+	}
+	placeholders := make([]string, len(linkIDs))
+	params := dbx.Params{}
+	for i, id := range linkIDs {
+		k := fmt.Sprintf("id%d", i)
+		placeholders[i] = "{:" + k + "}"
+		params[k] = id
+	}
+	var rows []struct {
+		ID       string `db:"id"`
+		LinkID   string `db:"link_id"`
+		Channel  string `db:"channel"`
+		URL      string `db:"url"`
+		Note     string `db:"note"`
+		PlacedAt string `db:"placed_at"`
+		Created  string `db:"created"`
+		Updated  string `db:"updated"`
+	}
+	q := `SELECT id, link_id, channel, url, note, placed_at, created, updated
+		FROM link_placements
+		WHERE link_id IN (` + strings.Join(placeholders, ",") + `)
+		ORDER BY created ASC, id ASC`
+	if err := app.DB().NewQuery(q).Bind(params).All(&rows); err != nil {
+		return out
+	}
+	for _, row := range rows {
+		out[row.LinkID] = append(out[row.LinkID], LinkPlacement{
+			ID:       row.ID,
+			LinkID:   row.LinkID,
+			Channel:  row.Channel,
+			URL:      row.URL,
+			Note:     row.Note,
+			PlacedAt: row.PlacedAt,
+			Created:  row.Created,
+			Updated:  row.Updated,
+		})
+	}
+	return out
+}
+
+func attachPlacements(app core.App, links []ShortLink) {
+	if len(links) == 0 {
+		return
+	}
+	ids := make([]string, len(links))
+	for i := range links {
+		ids[i] = links[i].ID
+	}
+	byLink := loadPlacementsByLinkIDs(app, ids)
+	for i := range links {
+		if ps := byLink[links[i].ID]; len(ps) > 0 {
+			links[i].Placements = ps
+		} else {
+			links[i].Placements = []LinkPlacement{}
+		}
 	}
 }
 
@@ -138,8 +214,9 @@ func handleRead(app core.App, r *http.Request, op string, input map[string]any) 
 	case "link.list":
 		archived, _ := input["archived"].(bool)
 		search := strings.ToLower(strings.TrimSpace(strField(input, "search")))
-		folderID := strings.TrimSpace(strField(input, "folder_id"))
+		campaignID := strings.TrimSpace(strField(input, "campaign_id"))
 		tagID := strings.TrimSpace(strField(input, "tag_id"))
+		channel := strings.ToLower(strings.TrimSpace(strField(input, "channel")))
 		sortBy := strings.TrimSpace(strField(input, "sort"))
 		limit := intField(input, "limit", 100)
 		offset := intField(input, "offset", 0)
@@ -149,41 +226,74 @@ func handleRead(app core.App, r *http.Request, op string, input map[string]any) 
 		if offset < 0 {
 			offset = 0
 		}
-		orderExpr := "-created"
+		orderExpr := "l.created DESC"
 		switch sortBy {
 		case "clicks":
-			orderExpr = "-clicks_count,-created"
+			orderExpr = "l.clicks_count DESC, l.created DESC"
 		case "last_clicked":
-			orderExpr = "-last_clicked_at,-created"
+			orderExpr = "l.last_clicked_at DESC, l.created DESC"
 		}
 
 		clauses := []string{}
-		params := dbx.Params{}
+		params := dbx.Params{"lim": limit, "off": offset}
 		if archived {
-			clauses = append(clauses, "archived_at != ''")
+			clauses = append(clauses, "l.archived_at != ''")
 		} else {
-			clauses = append(clauses, "archived_at = ''")
+			clauses = append(clauses, "l.archived_at = ''")
 		}
-		if folderID != "" {
-			clauses = append(clauses, "folder_id = {:folder}")
-			params["folder"] = folderID
+		if campaignID != "" {
+			clauses = append(clauses, "l.campaign_id = {:campaign}")
+			params["campaign"] = campaignID
 		}
 		if tagID != "" {
-			clauses = append(clauses, "tags_json ~ {:tag}")
+			clauses = append(clauses, "instr(l.tags_json, {:tag}) > 0")
 			params["tag"] = `"` + tagID + `"`
 		}
-		if search != "" {
-			clauses = append(clauses, "(key ~ {:q} || url ~ {:q} || title ~ {:q} || comments ~ {:q})")
-			params["q"] = search
+		if channel != "" {
+			clauses = append(clauses, "EXISTS (SELECT 1 FROM link_placements p WHERE p.link_id = l.id AND LOWER(p.channel) LIKE {:ch})")
+			params["ch"] = "%" + channel + "%"
 		}
-		filter := strings.Join(clauses, " && ")
-		recs, err := app.FindRecordsByFilter("short_links", filter, orderExpr, limit, offset, params)
-		if err != nil {
+		if search != "" {
+			clauses = append(clauses, `(
+				LOWER(l.key) LIKE {:q}
+				OR LOWER(l.url) LIKE {:q}
+				OR LOWER(l.title) LIKE {:q}
+				OR LOWER(l.note) LIKE {:q}
+				OR EXISTS (
+					SELECT 1 FROM link_placements p
+					WHERE p.link_id = l.id
+					AND (LOWER(p.channel) LIKE {:q} OR LOWER(p.url) LIKE {:q} OR LOWER(p.note) LIKE {:q})
+				)
+			)`)
+			params["q"] = "%" + search + "%"
+		}
+		var idRows []struct {
+			ID string `db:"id"`
+		}
+		q := `SELECT l.id FROM short_links l WHERE ` + strings.Join(clauses, " AND ") + ` ORDER BY ` + orderExpr + ` LIMIT {:lim} OFFSET {:off}`
+		if err := app.DB().NewQuery(q).Bind(params).All(&idRows); err != nil {
 			return nil, err
 		}
-		links := make([]ShortLink, 0, len(recs))
-		for _, rec := range recs {
-			links = append(links, recordToShortLink(rec, canonicalBase, platformBase))
+		links := make([]ShortLink, 0, len(idRows))
+		if len(idRows) > 0 {
+			ids := make([]string, len(idRows))
+			for i, row := range idRows {
+				ids[i] = row.ID
+			}
+			recs, err := app.FindRecordsByIds("short_links", ids)
+			if err != nil {
+				return nil, err
+			}
+			byID := make(map[string]*core.Record, len(recs))
+			for _, rec := range recs {
+				byID[rec.Id] = rec
+			}
+			for _, id := range ids {
+				if rec, ok := byID[id]; ok {
+					links = append(links, recordToShortLink(rec, canonicalBase, platformBase))
+				}
+			}
+			attachPlacements(app, links)
 		}
 		return map[string]any{
 			"links":              links,
@@ -201,8 +311,13 @@ func handleRead(app core.App, r *http.Request, op string, input map[string]any) 
 		if err != nil {
 			return nil, err
 		}
+		link := recordToShortLink(rec, canonicalBase, platformBase)
+		byLink := loadPlacementsByLinkIDs(app, []string{link.ID})
+		if ps := byLink[link.ID]; len(ps) > 0 {
+			link.Placements = ps
+		}
 		return map[string]any{
-			"link":               recordToShortLink(rec, canonicalBase, platformBase),
+			"link":               link,
 			"custom_domain":      customDomain,
 			"canonical_base_url": canonicalBase,
 		}, nil
@@ -216,18 +331,26 @@ func handleRead(app core.App, r *http.Request, op string, input map[string]any) 
 				}
 			}
 		}
+		campaignID := strings.TrimSpace(strField(input, "campaign_id"))
+		tagID := strings.TrimSpace(strField(input, "tag_id"))
 		period := strings.TrimSpace(strField(input, "period"))
 		if period == "" {
 			period = "30d"
 		}
 		includeBots, _ := input["include_bots"].(bool)
-		return computeAnalytics(app, linkID, period, includeBots, canonicalBase)
+		return computeAnalytics(app, linkID, campaignID, tagID, period, includeBots, canonicalBase)
 
 	case "clicks.list":
 		linkID := strings.TrimSpace(strField(input, "link_id"))
+		campaignID := strings.TrimSpace(strField(input, "campaign_id"))
+		tagID := strings.TrimSpace(strField(input, "tag_id"))
 		limit := intField(input, "limit", 50)
 		if limit < 1 || limit > 200 {
 			limit = 50
+		}
+		tagPat := ""
+		if tagID != "" {
+			tagPat = `"` + tagID + `"`
 		}
 		var rows []struct {
 			ID          string `db:"id" json:"id"`
@@ -245,11 +368,14 @@ func handleRead(app core.App, r *http.Request, op string, input map[string]any) 
 			Bot         bool   `db:"bot" json:"bot"`
 			Created     string `db:"created" json:"created"`
 		}
-		err := app.DB().NewQuery(`SELECT id, link_id, key, country, device, os, browser, referer, utm_source, utm_medium, utm_campaign, qr, bot, created
-			FROM link_clicks
-			WHERE ({:l} = '' OR link_id = {:l})
-			ORDER BY created DESC LIMIT {:lim}`).
-			Bind(dbx.Params{"l": linkID, "lim": limit}).All(&rows)
+		err := app.DB().NewQuery(`SELECT c.id, c.link_id, c.key, c.country, c.device, c.os, c.browser, c.referer, c.utm_source, c.utm_medium, c.utm_campaign, c.qr, c.bot, c.created
+			FROM link_clicks c
+			LEFT JOIN short_links l ON l.id = c.link_id
+			WHERE ({:l} = '' OR c.link_id = {:l})
+				AND ({:camp} = '' OR COALESCE(l.campaign_id, '') = {:camp})
+				AND ({:tag} = '' OR instr(COALESCE(l.tags_json, ''), {:tag}) > 0)
+			ORDER BY c.created DESC LIMIT {:lim}`).
+			Bind(dbx.Params{"l": linkID, "camp": campaignID, "tag": tagPat, "lim": limit}).All(&rows)
 		if err != nil {
 			return nil, err
 		}
@@ -279,26 +405,74 @@ func handleRead(app core.App, r *http.Request, op string, input map[string]any) 
 		}
 		return map[string]any{"tags": tags}, nil
 
-	case "folder.list":
-		recs, err := app.FindRecordsByFilter("link_folders", "", "name", 200, 0)
+	case "campaign.list":
+		recs, err := app.FindRecordsByFilter("campaigns", "", "name", 200, 0)
 		if err != nil {
 			return nil, err
 		}
-		folders := make([]LinkFolder, 0, len(recs))
+		campaigns := make([]Campaign, 0, len(recs))
 		for _, rec := range recs {
 			var cnt int
-			_ = app.DB().NewQuery("SELECT COUNT(*) FROM short_links WHERE archived_at = '' AND folder_id = {:f}").
-				Bind(dbx.Params{"f": rec.Id}).Row(&cnt)
-			folders = append(folders, LinkFolder{
+			var clicks int64
+			_ = app.DB().NewQuery("SELECT COUNT(*), COALESCE(SUM(clicks_count), 0) FROM short_links WHERE archived_at = '' AND campaign_id = {:c}").
+				Bind(dbx.Params{"c": rec.Id}).Row(&cnt, &clicks)
+			campaigns = append(campaigns, Campaign{
 				ID:          rec.Id,
 				Name:        rec.GetString("name"),
 				Description: rec.GetString("description"),
 				LinksCount:  cnt,
+				TotalClicks: clicks,
 				Created:     rec.GetString("created"),
 				Updated:     rec.GetString("updated"),
 			})
 		}
-		return map[string]any{"folders": folders}, nil
+		return map[string]any{"campaigns": campaigns}, nil
+
+	case "placement.list":
+		linkID := strings.TrimSpace(strField(input, "link_id"))
+		if linkID == "" {
+			if k := strings.TrimSpace(strField(input, "key")); k != "" {
+				if rec, err := findLinkByRef(app, k); err == nil {
+					linkID = rec.Id
+				}
+			}
+		}
+		campaignID := strings.TrimSpace(strField(input, "campaign_id"))
+		channel := strings.ToLower(strings.TrimSpace(strField(input, "channel")))
+		limit := intField(input, "limit", 200)
+		if limit < 1 || limit > 500 {
+			limit = 200
+		}
+		channelPat := ""
+		if channel != "" {
+			channelPat = "%" + channel + "%"
+		}
+		var rows []struct {
+			ID       string `db:"id" json:"id"`
+			LinkID   string `db:"link_id" json:"link_id"`
+			LinkKey  string `db:"link_key" json:"link_key,omitempty"`
+			Channel  string `db:"channel" json:"channel"`
+			URL      string `db:"url" json:"url,omitempty"`
+			Note     string `db:"note" json:"note,omitempty"`
+			PlacedAt string `db:"placed_at" json:"placed_at,omitempty"`
+			Created  string `db:"created" json:"created,omitempty"`
+			Updated  string `db:"updated" json:"updated,omitempty"`
+		}
+		err := app.DB().NewQuery(`SELECT p.id, p.link_id, COALESCE(l.key, '') AS link_key, p.channel, p.url, p.note, p.placed_at, p.created, p.updated
+			FROM link_placements p
+			LEFT JOIN short_links l ON l.id = p.link_id
+			WHERE ({:l} = '' OR p.link_id = {:l})
+				AND ({:camp} = '' OR COALESCE(l.campaign_id, '') = {:camp})
+				AND ({:ch} = '' OR LOWER(p.channel) LIKE {:ch})
+			ORDER BY p.created DESC LIMIT {:lim}`).
+			Bind(dbx.Params{"l": linkID, "camp": campaignID, "ch": channelPat, "lim": limit}).All(&rows)
+		if err != nil {
+			return nil, err
+		}
+		if rows == nil {
+			rows = rows[:0]
+		}
+		return map[string]any{"placements": rows}, nil
 
 	case "utm.list":
 		recs, err := app.FindRecordsByFilter("utm_templates", "", "name", 200, 0)
@@ -358,14 +532,14 @@ func handleRead(app core.App, r *http.Request, op string, input map[string]any) 
 	}
 }
 
-func computeAnalytics(app core.App, linkID, period string, includeBots bool, canonicalBase string) (map[string]any, error) {
+func computeAnalytics(app core.App, linkID, campaignID, tagID, period string, includeBots bool, canonicalBase string) (map[string]any, error) {
 	var since string
 	now := time.Now().UTC()
-	bucketExpr := "substr(created, 1, 10)"
+	bucketExpr := "substr(c.created, 1, 10)"
 	switch period {
 	case "24h":
 		since = now.Add(-24 * time.Hour).Format("2006-01-02 15:04:05")
-		bucketExpr = "substr(created, 1, 13) || ':00'"
+		bucketExpr = "substr(c.created, 1, 13) || ':00'"
 	case "7d":
 		since = now.AddDate(0, 0, -7).Format("2006-01-02 15:04:05")
 	case "30d":
@@ -377,17 +551,23 @@ func computeAnalytics(app core.App, linkID, period string, includeBots bool, can
 	default:
 		return nil, badRequest("period must be 24h, 7d, 30d, 90d, or all.")
 	}
-	params := dbx.Params{"l": linkID, "since": since}
-	botClause := " AND bot = 0"
+	tagPat := ""
+	if tagID != "" {
+		tagPat = `"` + tagID + `"`
+	}
+	params := dbx.Params{"l": linkID, "camp": campaignID, "tag": tagPat, "since": since}
+	botClause := " AND c.bot = 0"
 	if includeBots {
 		botClause = ""
 	}
-	where := "({:l} = '' OR link_id = {:l}) AND ({:since} = '' OR created >= {:since})" + botClause
+	baseWhere := "({:l} = '' OR c.link_id = {:l}) AND ({:camp} = '' OR COALESCE(l.campaign_id, '') = {:camp}) AND ({:tag} = '' OR instr(COALESCE(l.tags_json, ''), {:tag}) > 0) AND ({:since} = '' OR c.created >= {:since})"
+	where := baseWhere + botClause
+	fromJoin := "FROM link_clicks c LEFT JOIN short_links l ON l.id = c.link_id"
 
 	var totalClicks, qrScans, botClicks int64
-	_ = app.DB().NewQuery("SELECT COUNT(*) FROM link_clicks WHERE " + where).Bind(params).Row(&totalClicks)
-	_ = app.DB().NewQuery("SELECT COUNT(*) FROM link_clicks WHERE qr = 1 AND " + where).Bind(params).Row(&qrScans)
-	_ = app.DB().NewQuery("SELECT COUNT(*) FROM link_clicks WHERE bot = 1 AND ({:l} = '' OR link_id = {:l}) AND ({:since} = '' OR created >= {:since})").Bind(params).Row(&botClicks)
+	_ = app.DB().NewQuery("SELECT COUNT(*) " + fromJoin + " WHERE " + where).Bind(params).Row(&totalClicks)
+	_ = app.DB().NewQuery("SELECT COUNT(*) " + fromJoin + " WHERE c.qr = 1 AND " + where).Bind(params).Row(&qrScans)
+	_ = app.DB().NewQuery("SELECT COUNT(*) " + fromJoin + " WHERE c.bot = 1 AND " + baseWhere).Bind(params).Row(&botClicks)
 
 	type seriesRow struct {
 		Bucket string `db:"bucket" json:"bucket"`
@@ -395,8 +575,8 @@ func computeAnalytics(app core.App, linkID, period string, includeBots bool, can
 		QR     int64  `db:"qr" json:"qr"`
 	}
 	timeseries := []seriesRow{}
-	_ = app.DB().NewQuery(`SELECT ` + bucketExpr + ` AS bucket, COUNT(*) AS clicks, SUM(CASE WHEN qr=1 THEN 1 ELSE 0 END) AS qr
-		FROM link_clicks WHERE ` + where + ` GROUP BY bucket ORDER BY bucket ASC`).Bind(params).All(&timeseries)
+	_ = app.DB().NewQuery(`SELECT ` + bucketExpr + ` AS bucket, COUNT(*) AS clicks, SUM(CASE WHEN c.qr=1 THEN 1 ELSE 0 END) AS qr
+		` + fromJoin + ` WHERE ` + where + ` GROUP BY bucket ORDER BY bucket ASC`).Bind(params).All(&timeseries)
 
 	type countBucket struct {
 		Label string `db:"label" json:"label"`
@@ -404,19 +584,19 @@ func computeAnalytics(app core.App, linkID, period string, includeBots bool, can
 	}
 	queryBuckets := func(expr string, limit int) []countBucket {
 		out := []countBucket{}
-		_ = app.DB().NewQuery(fmt.Sprintf(`SELECT %s AS label, COUNT(*) AS cnt FROM link_clicks WHERE %s GROUP BY label ORDER BY cnt DESC LIMIT %d`, expr, where, limit)).
+		_ = app.DB().NewQuery(fmt.Sprintf(`SELECT %s AS label, COUNT(*) AS cnt %s WHERE %s GROUP BY label ORDER BY cnt DESC LIMIT %d`, expr, fromJoin, where, limit)).
 			Bind(params).All(&out)
 		return out
 	}
 
-	countries := queryBuckets("CASE WHEN country='' THEN 'Unknown' ELSE country END", 15)
-	devices := queryBuckets("CASE WHEN device='' THEN 'desktop' ELSE device END", 8)
-	oses := queryBuckets("CASE WHEN os='' THEN 'Other' ELSE os END", 10)
-	browsers := queryBuckets("CASE WHEN browser='' THEN 'Other' ELSE browser END", 10)
-	referers := queryBuckets("CASE WHEN referer='' THEN 'Direct' ELSE referer END", 15)
-	utmSources := queryBuckets("utm_source", 12)
-	utmMediums := queryBuckets("utm_medium", 12)
-	utmCampaigns := queryBuckets("utm_campaign", 12)
+	countries := queryBuckets("CASE WHEN c.country='' THEN 'Unknown' ELSE c.country END", 15)
+	devices := queryBuckets("CASE WHEN c.device='' THEN 'desktop' ELSE c.device END", 8)
+	oses := queryBuckets("CASE WHEN c.os='' THEN 'Other' ELSE c.os END", 10)
+	browsers := queryBuckets("CASE WHEN c.browser='' THEN 'Other' ELSE c.browser END", 10)
+	referers := queryBuckets("CASE WHEN c.referer='' THEN 'Direct' ELSE c.referer END", 15)
+	utmSources := queryBuckets("c.utm_source", 12)
+	utmMediums := queryBuckets("c.utm_medium", 12)
+	utmCampaigns := queryBuckets("c.utm_campaign", 12)
 	filterNonEmpty := func(in []countBucket) []countBucket {
 		out := make([]countBucket, 0, len(in))
 		for _, b := range in {
@@ -427,6 +607,14 @@ func computeAnalytics(app core.App, linkID, period string, includeBots bool, can
 		return out
 	}
 
+	campaignBuckets := []countBucket{}
+	_ = app.DB().NewQuery(`SELECT cp.name AS label, COUNT(*) AS cnt
+		FROM link_clicks c
+		JOIN short_links l ON l.id = c.link_id
+		JOIN campaigns cp ON cp.id = l.campaign_id
+		WHERE ` + where + `
+		GROUP BY cp.id ORDER BY cnt DESC LIMIT 12`).Bind(params).All(&campaignBuckets)
+
 	type topLink struct {
 		LinkID   string `db:"link_id" json:"link_id"`
 		Key      string `db:"key" json:"key"`
@@ -436,8 +624,8 @@ func computeAnalytics(app core.App, linkID, period string, includeBots bool, can
 	}
 	topLinks := []topLink{}
 	_ = app.DB().NewQuery(`SELECT c.link_id, COALESCE(l.key, c.key) AS key, COALESCE(l.url, '') AS url, COUNT(*) AS cnt
-		FROM link_clicks c LEFT JOIN short_links l ON l.id = c.link_id
-		WHERE ({:l} = '' OR c.link_id = {:l}) AND ({:since} = '' OR c.created >= {:since})` + botClause + `
+		` + fromJoin + `
+		WHERE ` + where + `
 		GROUP BY c.link_id ORDER BY cnt DESC LIMIT 15`).Bind(params).All(&topLinks)
 	for i := range topLinks {
 		if topLinks[i].Key != "" && canonicalBase != "" {
@@ -452,6 +640,7 @@ func computeAnalytics(app core.App, linkID, period string, includeBots bool, can
 		"bot_clicks":    botClicks,
 		"timeseries":    timeseries,
 		"top_links":     topLinks,
+		"campaigns":     campaignBuckets,
 		"countries":     countries,
 		"devices":       devices,
 		"os":            oses,
@@ -581,8 +770,17 @@ func executeWrite(tx core.App, r *http.Request, op string, input map[string]any,
 		if err := tx.Save(rec); err != nil {
 			return nil, err
 		}
+		if rawPlacements, ok := input["placements"]; ok {
+			if err := syncLinkPlacements(tx, rec.Id, rawPlacements); err != nil {
+				return nil, err
+			}
+		}
 		writeAudit(tx, rec.Id, op, actor, reportedAgent, map[string]any{"key": key, "url": targetURL})
-		return map[string]any{"link": recordToShortLink(rec, canonicalBase, platformBase)}, nil
+		link := recordToShortLink(rec, canonicalBase, platformBase)
+		if ps := loadPlacementsByLinkIDs(tx, []string{rec.Id})[rec.Id]; len(ps) > 0 {
+			link.Placements = ps
+		}
+		return map[string]any{"link": link}, nil
 
 	case "link.update":
 		ref := strField(input, "link_id")
@@ -622,8 +820,17 @@ func executeWrite(tx core.App, r *http.Request, op string, input map[string]any,
 		if err := tx.Save(rec); err != nil {
 			return nil, err
 		}
+		if rawPlacements, ok := input["placements"]; ok {
+			if err := syncLinkPlacements(tx, rec.Id, rawPlacements); err != nil {
+				return nil, err
+			}
+		}
 		writeAudit(tx, rec.Id, op, actor, reportedAgent, map[string]any{"key": rec.GetString("key")})
-		return map[string]any{"link": recordToShortLink(rec, canonicalBase, platformBase)}, nil
+		link := recordToShortLink(rec, canonicalBase, platformBase)
+		if ps := loadPlacementsByLinkIDs(tx, []string{rec.Id})[rec.Id]; len(ps) > 0 {
+			link.Placements = ps
+		}
+		return map[string]any{"link": link}, nil
 
 	case "link.duplicate":
 		src, err := findLinkByRef(tx, strField(input, "link_id"))
@@ -653,7 +860,7 @@ func executeWrite(tx core.App, r *http.Request, op string, input map[string]any,
 			"url", "title", "description", "image_asset_id", "image_url", "proxy",
 			"utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
 			"expires_at", "expired_url", "ios_url", "android_url", "geo_json",
-			"folder_id", "tags_json", "comments", "do_index", "public_stats",
+			"campaign_id", "tags_json", "note", "do_index", "public_stats",
 		} {
 			dup.Set(f, src.Get(f))
 		}
@@ -715,6 +922,7 @@ func executeWrite(tx core.App, r *http.Request, op string, input map[string]any,
 		id := rec.Id
 		key := rec.GetString("key")
 		_, _ = tx.DB().NewQuery("DELETE FROM link_clicks WHERE link_id={:l}").Bind(dbx.Params{"l": id}).Execute()
+		_, _ = tx.DB().NewQuery("DELETE FROM link_placements WHERE link_id={:l}").Bind(dbx.Params{"l": id}).Execute()
 		if err := tx.Delete(rec); err != nil {
 			return nil, err
 		}
@@ -777,15 +985,15 @@ func executeWrite(tx core.App, r *http.Request, op string, input map[string]any,
 		}
 		return map[string]any{"deleted": true}, nil
 
-	case "folder.create":
+	case "campaign.create":
 		name := strings.TrimSpace(strField(input, "name"))
 		if name == "" || len(name) > 64 {
-			return nil, badRequest("Folder name must be 1–64 characters.")
+			return nil, badRequest("Campaign name must be 1–64 characters.")
 		}
-		if _, err := tx.FindFirstRecordByData("link_folders", "name", name); err == nil {
-			return nil, conflict("A folder with that name already exists.")
+		if _, err := tx.FindFirstRecordByData("campaigns", "name", name); err == nil {
+			return nil, conflict("A campaign with that name already exists.")
 		}
-		col, err := tx.FindCachedCollectionByNameOrId("link_folders")
+		col, err := tx.FindCachedCollectionByNameOrId("campaigns")
 		if err != nil {
 			return nil, err
 		}
@@ -795,14 +1003,23 @@ func executeWrite(tx core.App, r *http.Request, op string, input map[string]any,
 		if err := tx.Save(rec); err != nil {
 			return nil, err
 		}
-		return map[string]any{"folder": LinkFolder{ID: rec.Id, Name: name, Description: rec.GetString("description")}}, nil
+		return map[string]any{"campaign": Campaign{
+			ID: rec.Id, Name: name, Description: rec.GetString("description"),
+			Created: rec.GetString("created"), Updated: rec.GetString("updated"),
+		}}, nil
 
-	case "folder.update":
-		rec, err := tx.FindRecordById("link_folders", strField(input, "folder_id"))
+	case "campaign.update":
+		rec, err := tx.FindRecordById("campaigns", strField(input, "campaign_id"))
 		if err != nil {
-			return nil, notFound("Folder not found.")
+			return nil, notFound("Campaign not found.")
 		}
 		if name := strings.TrimSpace(strField(input, "name")); name != "" {
+			if len(name) > 64 {
+				return nil, badRequest("Campaign name must be at most 64 characters.")
+			}
+			if other, err := tx.FindFirstRecordByData("campaigns", "name", name); err == nil && other.Id != rec.Id {
+				return nil, conflict("A campaign with that name already exists.")
+			}
 			rec.Set("name", name)
 		}
 		if desc, ok := input["description"].(string); ok {
@@ -811,18 +1028,108 @@ func executeWrite(tx core.App, r *http.Request, op string, input map[string]any,
 		if err := tx.Save(rec); err != nil {
 			return nil, err
 		}
-		return map[string]any{"folder": LinkFolder{ID: rec.Id, Name: rec.GetString("name"), Description: rec.GetString("description")}}, nil
+		return map[string]any{"campaign": Campaign{
+			ID: rec.Id, Name: rec.GetString("name"), Description: rec.GetString("description"),
+			Created: rec.GetString("created"), Updated: rec.GetString("updated"),
+		}}, nil
 
-	case "folder.delete":
-		rec, err := tx.FindRecordById("link_folders", strField(input, "folder_id"))
+	case "campaign.delete":
+		rec, err := tx.FindRecordById("campaigns", strField(input, "campaign_id"))
 		if err != nil {
-			return nil, notFound("Folder not found.")
+			return nil, notFound("Campaign not found.")
 		}
-		_, _ = tx.DB().NewQuery("UPDATE short_links SET folder_id = '' WHERE folder_id = {:f}").Bind(dbx.Params{"f": rec.Id}).Execute()
+		_, _ = tx.DB().NewQuery("UPDATE short_links SET campaign_id = '' WHERE campaign_id = {:c}").Bind(dbx.Params{"c": rec.Id}).Execute()
 		if err := tx.Delete(rec); err != nil {
 			return nil, err
 		}
 		return map[string]any{"deleted": true}, nil
+
+	case "placement.create":
+		ref := strField(input, "link_id")
+		if ref == "" {
+			ref = strField(input, "key")
+		}
+		linkRec, err := findLinkByRef(tx, ref)
+		if err != nil {
+			return nil, err
+		}
+		var existingCnt int
+		_ = tx.DB().NewQuery("SELECT COUNT(*) FROM link_placements WHERE link_id = {:l}").Bind(dbx.Params{"l": linkRec.Id}).Row(&existingCnt)
+		if existingCnt >= MaxPlacementsPerLink {
+			return nil, badRequest("Too many placements on one link.")
+		}
+		ch, pURL, pNote, placedAt, err := validatePlacementFields(
+			strField(input, "channel"),
+			strField(input, "url"),
+			strField(input, "note"),
+			strField(input, "placed_at"),
+		)
+		if err != nil {
+			return nil, err
+		}
+		col, err := tx.FindCachedCollectionByNameOrId("link_placements")
+		if err != nil {
+			return nil, err
+		}
+		rec := core.NewRecord(col)
+		rec.Set("link_id", linkRec.Id)
+		rec.Set("channel", ch)
+		rec.Set("url", pURL)
+		rec.Set("note", pNote)
+		rec.Set("placed_at", placedAt)
+		if err := tx.Save(rec); err != nil {
+			return nil, err
+		}
+		writeAudit(tx, linkRec.Id, op, actor, reportedAgent, map[string]any{"placement_id": rec.Id, "channel": ch, "url": pURL})
+		return map[string]any{"placement": recordToPlacement(rec)}, nil
+
+	case "placement.update":
+		rec, err := tx.FindRecordById("link_placements", strField(input, "placement_id"))
+		if err != nil {
+			return nil, notFound("Placement not found.")
+		}
+		ch := rec.GetString("channel")
+		pURL := rec.GetString("url")
+		pNote := rec.GetString("note")
+		placedAt := rec.GetString("placed_at")
+		if v, ok := input["channel"].(string); ok {
+			ch = v
+		}
+		if v, ok := input["url"].(string); ok {
+			pURL = v
+		}
+		if v, ok := input["note"].(string); ok {
+			pNote = v
+		}
+		if v, ok := input["placed_at"].(string); ok {
+			placedAt = v
+		}
+		ch, pURL, pNote, placedAt, err = validatePlacementFields(ch, pURL, pNote, placedAt)
+		if err != nil {
+			return nil, err
+		}
+		rec.Set("channel", ch)
+		rec.Set("url", pURL)
+		rec.Set("note", pNote)
+		rec.Set("placed_at", placedAt)
+		if err := tx.Save(rec); err != nil {
+			return nil, err
+		}
+		writeAudit(tx, rec.GetString("link_id"), op, actor, reportedAgent, map[string]any{"placement_id": rec.Id, "channel": ch})
+		return map[string]any{"placement": recordToPlacement(rec)}, nil
+
+	case "placement.delete":
+		rec, err := tx.FindRecordById("link_placements", strField(input, "placement_id"))
+		if err != nil {
+			return nil, notFound("Placement not found.")
+		}
+		linkID := rec.GetString("link_id")
+		pid := rec.Id
+		if err := tx.Delete(rec); err != nil {
+			return nil, err
+		}
+		writeAudit(tx, linkID, op, actor, reportedAgent, map[string]any{"placement_id": pid})
+		return map[string]any{"deleted": true, "id": pid}, nil
 
 	case "utm.create":
 		name := strings.TrimSpace(strField(input, "name"))
@@ -908,8 +1215,8 @@ func applyLinkFields(rec *core.Record, input map[string]any, isCreate bool) erro
 		{"utm_campaign", 255},
 		{"utm_term", 255},
 		{"utm_content", 255},
-		{"folder_id", 64},
-		{"comments", 2000},
+		{"campaign_id", 64},
+		{"note", 2000},
 	} {
 		if v, ok := input[pair.key].(string); ok {
 			v = strings.TrimSpace(v)
@@ -1002,6 +1309,107 @@ func applyLinkFields(rec *core.Record, input map[string]any, isCreate bool) erro
 	return nil
 }
 
+func validatePlacementFields(channel, rawURL, note, placedAt string) (string, string, string, string, error) {
+	ch := strings.TrimSpace(channel)
+	u := strings.TrimSpace(rawURL)
+	n := strings.TrimSpace(note)
+	pa := strings.TrimSpace(placedAt)
+	if ch == "" && u == "" {
+		return "", "", "", "", badRequest("Placement requires a channel or url.")
+	}
+	if len(ch) > 120 {
+		return "", "", "", "", badRequest("placement channel exceeds maximum length (120).")
+	}
+	if len(u) > 2048 || !validHTTPURL(u) {
+		return "", "", "", "", badRequest("placement url must be a valid http(s) URL.")
+	}
+	if len(n) > 500 {
+		return "", "", "", "", badRequest("placement note exceeds maximum length (500).")
+	}
+	if pa != "" {
+		if _, err := time.Parse(time.RFC3339, pa); err != nil {
+			return "", "", "", "", badRequest("placement placed_at must be an RFC3339 timestamp.")
+		}
+	}
+	return ch, u, n, pa, nil
+}
+
+func syncLinkPlacements(tx core.App, linkID string, raw any) error {
+	type inPlacement struct {
+		ID       string `json:"id"`
+		Channel  string `json:"channel"`
+		URL      string `json:"url"`
+		Note     string `json:"note"`
+		PlacedAt string `json:"placed_at"`
+	}
+	var items []inPlacement
+	if raw != nil {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return badRequest("placements must be an array.")
+		}
+		if err := json.Unmarshal(b, &items); err != nil {
+			return badRequest("placements must be an array of {channel, url, note, placed_at}.")
+		}
+	}
+	if len(items) > MaxPlacementsPerLink {
+		return badRequest("Too many placements on one link.")
+	}
+	col, err := tx.FindCachedCollectionByNameOrId("link_placements")
+	if err != nil {
+		return err
+	}
+	existing, err := tx.FindRecordsByFilter("link_placements", "link_id = {:l}", "created", MaxPlacementsPerLink*2, 0, dbx.Params{"l": linkID})
+	if err != nil {
+		return err
+	}
+	existingByID := make(map[string]*core.Record, len(existing))
+	for _, r := range existing {
+		existingByID[r.Id] = r
+	}
+	keepIDs := make(map[string]bool, len(items))
+	for _, item := range items {
+		ch := strings.TrimSpace(item.Channel)
+		u := strings.TrimSpace(item.URL)
+		n := strings.TrimSpace(item.Note)
+		pa := strings.TrimSpace(item.PlacedAt)
+		if ch == "" && u == "" && n == "" {
+			continue
+		}
+		ch, u, n, pa, err := validatePlacementFields(ch, u, n, pa)
+		if err != nil {
+			return err
+		}
+		var rec *core.Record
+		if item.ID != "" {
+			if found, ok := existingByID[item.ID]; ok {
+				rec = found
+				keepIDs[rec.Id] = true
+			}
+		}
+		if rec == nil {
+			rec = core.NewRecord(col)
+			rec.Set("link_id", linkID)
+		}
+		rec.Set("channel", ch)
+		rec.Set("url", u)
+		rec.Set("note", n)
+		rec.Set("placed_at", pa)
+		if err := tx.Save(rec); err != nil {
+			return err
+		}
+		keepIDs[rec.Id] = true
+	}
+	for id, rec := range existingByID {
+		if !keepIDs[id] {
+			if err := tx.Delete(rec); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func exportCSV(app core.App, r *http.Request, target string) (string, []byte, error) {
 	canonicalBase, _, _, _ := CanonicalBaseURL(r)
 	var buf bytes.Buffer
@@ -1009,6 +1417,12 @@ func exportCSV(app core.App, r *http.Request, target string) (string, []byte, er
 
 	if target == "clicks" {
 		linkID := strings.TrimSpace(r.URL.Query().Get("link_id"))
+		campaignID := strings.TrimSpace(r.URL.Query().Get("campaign_id"))
+		tagID := strings.TrimSpace(r.URL.Query().Get("tag_id"))
+		tagPat := ""
+		if tagID != "" {
+			tagPat = `"` + tagID + `"`
+		}
 		_ = w.Write([]string{"created", "key", "country", "device", "os", "browser", "referer", "utm_source", "utm_medium", "utm_campaign", "qr", "bot"})
 		var rows []struct {
 			Created     string `db:"created"`
@@ -1024,9 +1438,14 @@ func exportCSV(app core.App, r *http.Request, target string) (string, []byte, er
 			QR          bool   `db:"qr"`
 			Bot         bool   `db:"bot"`
 		}
-		_ = app.DB().NewQuery(`SELECT created, key, country, device, os, browser, referer, utm_source, utm_medium, utm_campaign, qr, bot
-			FROM link_clicks WHERE ({:l} = '' OR link_id = {:l}) ORDER BY created DESC LIMIT 10000`).
-			Bind(dbx.Params{"l": linkID}).All(&rows)
+		_ = app.DB().NewQuery(`SELECT c.created, c.key, c.country, c.device, c.os, c.browser, c.referer, c.utm_source, c.utm_medium, c.utm_campaign, c.qr, c.bot
+			FROM link_clicks c
+			LEFT JOIN short_links l ON l.id = c.link_id
+			WHERE ({:l} = '' OR c.link_id = {:l})
+				AND ({:camp} = '' OR COALESCE(l.campaign_id, '') = {:camp})
+				AND ({:tag} = '' OR instr(COALESCE(l.tags_json, ''), {:tag}) > 0)
+			ORDER BY c.created DESC LIMIT 10000`).
+			Bind(dbx.Params{"l": linkID, "camp": campaignID, "tag": tagPat}).All(&rows)
 		for _, row := range rows {
 			_ = w.Write([]string{row.Created, row.Key, row.Country, row.Device, row.OS, row.Browser, row.Referer, row.UTMSource, row.UTMMedium, row.UTMCampaign, fmt.Sprint(row.QR), fmt.Sprint(row.Bot)})
 		}
@@ -1034,14 +1453,44 @@ func exportCSV(app core.App, r *http.Request, target string) (string, []byte, er
 		return "pocketcontext-links-clicks.csv", buf.Bytes(), nil
 	}
 
-	_ = w.Write([]string{"key", "short_url", "url", "title", "clicks_count", "last_clicked_at", "utm_source", "utm_medium", "utm_campaign", "expires_at", "created"})
+	campaignNames := map[string]string{}
+	if campRecs, err := app.FindRecordsByFilter("campaigns", "", "name", 500, 0); err == nil {
+		for _, cr := range campRecs {
+			campaignNames[cr.Id] = cr.GetString("name")
+		}
+	}
+
+	_ = w.Write([]string{"key", "short_url", "url", "title", "campaign", "placements", "note", "clicks_count", "last_clicked_at", "utm_source", "utm_medium", "utm_campaign", "expires_at", "created"})
 	recs, err := app.FindRecordsByFilter("short_links", "archived_at = ''", "-created", 5000, 0)
 	if err != nil {
 		return "", nil, err
 	}
+	links := make([]ShortLink, 0, len(recs))
 	for _, rec := range recs {
-		l := recordToShortLink(rec, canonicalBase, "")
-		_ = w.Write([]string{l.Key, l.ShortURL, l.URL, l.Title, fmt.Sprint(l.ClicksCount), l.LastClickedAt, l.UTMSource, l.UTMMedium, l.UTMCampaign, l.ExpiresAt, l.Created})
+		links = append(links, recordToShortLink(rec, canonicalBase, ""))
+	}
+	attachPlacements(app, links)
+	for _, l := range links {
+		pParts := make([]string, 0, len(l.Placements))
+		for _, p := range l.Placements {
+			switch {
+			case p.Channel != "" && p.URL != "":
+				pParts = append(pParts, p.Channel+" ("+p.URL+")")
+			case p.Channel != "":
+				pParts = append(pParts, p.Channel)
+			case p.URL != "":
+				pParts = append(pParts, p.URL)
+			}
+		}
+		_ = w.Write([]string{
+			l.Key, l.ShortURL, l.URL, l.Title,
+			campaignNames[l.CampaignID],
+			strings.Join(pParts, "; "),
+			l.Note,
+			fmt.Sprint(l.ClicksCount), l.LastClickedAt,
+			l.UTMSource, l.UTMMedium, l.UTMCampaign,
+			l.ExpiresAt, l.Created,
+		})
 	}
 	w.Flush()
 	return "pocketcontext-links.csv", buf.Bytes(), nil

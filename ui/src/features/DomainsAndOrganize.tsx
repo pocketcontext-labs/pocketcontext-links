@@ -1,10 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Folder, Plus, Tag, Trash2, UtensilsCrossed } from "lucide-react";
+import { Plus, Tag, Trash2, UtensilsCrossed } from "lucide-react";
 import { api } from "../api";
 import {
   TAG_COLORS,
   type DomainSettings,
-  type LinkFolder,
   type LinkTag,
   type TagColor,
   type UTMTemplate,
@@ -124,19 +123,15 @@ export function DomainsView({
 
 export function OrganizeView({
   tags,
-  folders,
   utmTemplates,
   onReload,
 }: {
   tags: LinkTag[];
-  folders: LinkFolder[];
   utmTemplates: UTMTemplate[];
   onReload: () => void;
 }) {
   const [tagName, setTagName] = useState("");
   const [tagColor, setTagColor] = useState<TagColor>("blue");
-  const [folderName, setFolderName] = useState("");
-  const [folderDesc, setFolderDesc] = useState("");
   const [utmName, setUtmName] = useState("");
   const [utmSource, setUtmSource] = useState("");
   const [utmMedium, setUtmMedium] = useState("");
@@ -152,23 +147,6 @@ export function OrganizeView({
       onReload();
     } catch (err) {
       toast({ title: "Could not create tag", description: String(err) });
-    }
-  };
-
-  const addFolder = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!folderName.trim()) return;
-    try {
-      await api.writeOp("folder.create", {
-        name: folderName.trim(),
-        description: folderDesc.trim(),
-      });
-      setFolderName("");
-      setFolderDesc("");
-      toast({ title: "Folder created" });
-      onReload();
-    } catch (err) {
-      toast({ title: "Could not create folder", description: String(err) });
     }
   };
 
@@ -196,9 +174,9 @@ export function OrganizeView({
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Tags, Folders &amp; UTMs</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Tags &amp; UTMs</h1>
         <p className="text-sm text-[var(--pc-text-muted)] mt-1">
-          Organize short links into folders and tags, and keep reusable UTM campaign presets.
+          Label links with reusable tags and keep UTM parameter presets ready.
         </p>
       </div>
 
@@ -260,61 +238,6 @@ export function OrganizeView({
             <p className="text-xs text-[var(--pc-text-muted)]">No tags yet.</p>
           )}
         </div>
-      </section>
-
-      {/* Folders */}
-      <section className="pc-card p-5 space-y-4">
-        <div className="flex items-center gap-2">
-          <Folder size={16} className="text-[var(--pc-accent)]" />
-          <h2 className="text-base font-semibold">Folders</h2>
-        </div>
-        <form onSubmit={(e) => void addFolder(e)} className="flex flex-wrap gap-2">
-          <input
-            required
-            className="pc-input flex-1 min-w-[160px]"
-            placeholder="Folder name (e.g. Q4 Launch)"
-            value={folderName}
-            onChange={(e) => setFolderName(e.target.value)}
-          />
-          <input
-            className="pc-input flex-1 min-w-[180px]"
-            placeholder="Description (optional)"
-            value={folderDesc}
-            onChange={(e) => setFolderDesc(e.target.value)}
-          />
-          <Button variant="primary" size="sm" type="submit">
-            <Plus size={14} /> Add folder
-          </Button>
-        </form>
-        {folders.length === 0 ? (
-          <p className="text-xs text-[var(--pc-text-muted)]">No folders yet.</p>
-        ) : (
-          <ul className="divide-y divide-[var(--pc-border)]">
-            {folders.map((f) => (
-              <li key={f.id} className="py-2.5 flex items-center justify-between gap-2 text-sm">
-                <div>
-                  <span className="font-medium">{f.name}</span>
-                  <span className="text-xs text-[var(--pc-text-muted)] ml-2">
-                    {f.links_count ?? 0} links
-                  </span>
-                  {f.description && (
-                    <div className="text-xs text-[var(--pc-text-muted)]">{f.description}</div>
-                  )}
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={async () => {
-                    await api.writeOp("folder.delete", { folder_id: f.id });
-                    onReload();
-                  }}
-                >
-                  <Trash2 size={14} />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
       </section>
 
       {/* UTM Templates */}

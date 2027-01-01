@@ -21,9 +21,9 @@
       "ios_url",
       "android_url",
       "geo_json",
-      "folder_id",
+      "campaign_id",
       "tags_json",
-      "comments",
+      "note",
       "do_index",
       "public_stats",
       "clicks_count",
@@ -58,10 +58,20 @@
       "created",
       "updated"
     ],
-    "link_folders": [
+    "campaigns": [
       "id",
       "name",
       "description",
+      "created",
+      "updated"
+    ],
+    "link_placements": [
+      "id",
+      "link_id",
+      "channel",
+      "url",
+      "note",
+      "placed_at",
       "created",
       "updated"
     ],
@@ -102,7 +112,8 @@
       "short_links",
       "link_clicks",
       "link_tags",
-      "link_folders",
+      "campaigns",
+      "link_placements",
       "utm_templates",
       "link_assets",
       "link_audit_events"
@@ -128,7 +139,7 @@
           "key",
           "url",
           "title",
-          "comments"
+          "note"
         ],
         "snippetColumn": "url"
       },
@@ -139,13 +150,22 @@
         ],
         "snippetColumn": "name"
       },
-      "folders": {
-        "collection": "link_folders",
+      "campaigns": {
+        "collection": "campaigns",
         "columns": [
           "name",
           "description"
         ],
         "snippetColumn": "name"
+      },
+      "placements": {
+        "collection": "link_placements",
+        "columns": [
+          "channel",
+          "url",
+          "note"
+        ],
+        "snippetColumn": "channel"
       }
     }
   }

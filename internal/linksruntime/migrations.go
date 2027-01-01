@@ -159,4 +159,117 @@ func init() {
 		}
 		return nil
 	}, nil, "1825000001_dub_short_links.js")
+
+	m.Register(func(app core.App) error {
+		return migrateCampaignsAndPlacements(app)
+	}, nil, "1825000002_campaigns_and_placements.go")
+}
+
+func migrateCampaignsAndPlacements(app core.App) error {
+	ensureCollection := func(name string, fields []core.Field) (*core.Collection, error) {
+		col, err := app.FindCollectionByNameOrId(name)
+		if err != nil {
+			col = core.NewBaseCollection(name)
+		}
+		for _, f := range fields {
+			if col.Fields.GetByName(f.GetName()) == nil {
+				col.Fields.Add(f)
+			}
+		}
+		if err := app.Save(col); err != nil {
+			return nil, err
+		}
+		return col, nil
+	}
+
+	if _, err := ensureCollection("campaigns", []core.Field{
+		&core.TextField{Name: "name", Required: true},
+		&core.TextField{Name: "description"},
+		&core.AutodateField{Name: "created", OnCreate: true},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	}); err != nil {
+		return err
+	}
+
+	if oldFolders, err := app.FindCollectionByNameOrId("link_folders"); err == nil && oldFolders != nil {
+		if _, err := app.DB().NewQuery(`
+			INSERT OR IGNORE INTO campaigns (id, name, description, created, updated)
+			SELECT id, name, description, created, updated FROM link_folders
+		`).Execute(); err != nil {
+			return err
+		}
+		if err := app.Delete(oldFolders); err != nil {
+			return err
+		}
+	}
+
+	if _, err := ensureCollection("link_placements", []core.Field{
+		&core.TextField{Name: "link_id", Required: true},
+		&core.TextField{Name: "channel"},
+		&core.TextField{Name: "url"},
+		&core.TextField{Name: "note"},
+		&core.TextField{Name: "placed_at"},
+		&core.AutodateField{Name: "created", OnCreate: true},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	}); err != nil {
+		return err
+	}
+
+	shortLinks, err := app.FindCollectionByNameOrId("short_links")
+	if err != nil {
+		return err
+	}
+	hadFolderID := shortLinks.Fields.GetByName("folder_id") != nil
+	hadComments := shortLinks.Fields.GetByName("comments") != nil
+	addedNew := false
+	if shortLinks.Fields.GetByName("campaign_id") == nil {
+		shortLinks.Fields.Add(&core.TextField{Name: "campaign_id"})
+		addedNew = true
+	}
+	if shortLinks.Fields.GetByName("note") == nil {
+		shortLinks.Fields.Add(&core.TextField{Name: "note"})
+		addedNew = true
+	}
+	if addedNew {
+		if err := app.Save(shortLinks); err != nil {
+			return err
+		}
+	}
+	if hadFolderID {
+		if _, err := app.DB().NewQuery(`UPDATE short_links SET campaign_id = folder_id WHERE campaign_id = '' AND folder_id != ''`).Execute(); err != nil {
+			return err
+		}
+	}
+	if hadComments {
+		if _, err := app.DB().NewQuery(`UPDATE short_links SET note = comments WHERE note = '' AND comments != ''`).Execute(); err != nil {
+			return err
+		}
+	}
+	if _, err := app.DB().NewQuery(`DROP INDEX IF EXISTS idx_short_links_folder`).Execute(); err != nil {
+		return err
+	}
+	if hadFolderID || hadComments {
+		shortLinks, err = app.FindCollectionByNameOrId("short_links")
+		if err != nil {
+			return err
+		}
+		if hadFolderID {
+			shortLinks.Fields.RemoveByName("folder_id")
+		}
+		if hadComments {
+			shortLinks.Fields.RemoveByName("comments")
+		}
+		if err := app.Save(shortLinks); err != nil {
+			return err
+		}
+	}
+
+	if _, err := app.DB().NewQuery(`
+		CREATE INDEX IF NOT EXISTS idx_short_links_campaign ON short_links(campaign_id);
+		CREATE INDEX IF NOT EXISTS idx_link_placements_link ON link_placements(link_id);
+		CREATE INDEX IF NOT EXISTS idx_link_placements_channel ON link_placements(channel);
+	`).Execute(); err != nil {
+		return err
+	}
+	return nil
 }

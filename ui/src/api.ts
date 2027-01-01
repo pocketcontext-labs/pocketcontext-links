@@ -6,10 +6,11 @@ import PocketBase, {
 } from "pocketbase";
 import type {
   AnalyticsData,
+  Campaign,
   ClickRecord,
   CustomDomainView,
   DomainSettings,
-  LinkFolder,
+  LinkPlacement,
   LinkTag,
   ShortLink,
   UTMTemplate,
@@ -289,7 +290,8 @@ export async function readWorkspaceInfo(): Promise<WorkspaceInfo> {
 export async function readLinks(params: {
   search?: string;
   tag_id?: string;
-  folder_id?: string;
+  campaign_id?: string;
+  channel?: string;
   archived?: boolean;
   sort?: "created" | "clicks" | "last_clicked";
   limit?: number;
@@ -304,25 +306,43 @@ export async function readLinks(params: {
 
 export async function readAnalytics(params: {
   link_id?: string;
+  campaign_id?: string;
+  tag_id?: string;
   period: "24h" | "7d" | "30d" | "90d" | "all";
   include_bots?: boolean;
 }): Promise<AnalyticsData> {
   return readOp("analytics.get", params);
 }
 
-export async function readClicks(
-  linkId?: string,
-  limit = 40,
-): Promise<{ clicks: ClickRecord[] }> {
-  return readOp("clicks.list", { link_id: linkId || "", limit });
+export async function readClicks(params: {
+  link_id?: string;
+  campaign_id?: string;
+  tag_id?: string;
+  limit?: number;
+} = {}): Promise<{ clicks: ClickRecord[] }> {
+  return readOp("clicks.list", {
+    link_id: params.link_id || "",
+    campaign_id: params.campaign_id || "",
+    tag_id: params.tag_id || "",
+    limit: params.limit ?? 40,
+  });
 }
 
 export async function readTags(): Promise<{ tags: LinkTag[] }> {
   return readOp("tag.list");
 }
 
-export async function readFolders(): Promise<{ folders: LinkFolder[] }> {
-  return readOp("folder.list");
+export async function readCampaigns(): Promise<{ campaigns: Campaign[] }> {
+  return readOp("campaign.list");
+}
+
+export async function readPlacements(params: {
+  link_id?: string;
+  campaign_id?: string;
+  channel?: string;
+  limit?: number;
+} = {}): Promise<{ placements: LinkPlacement[] }> {
+  return readOp("placement.list", params);
 }
 
 export async function readUTMs(): Promise<{ templates: UTMTemplate[] }> {
@@ -508,7 +528,8 @@ export const api = {
   readAnalytics,
   readClicks,
   readTags,
-  readFolders,
+  readCampaigns,
+  readPlacements,
   readUTMs,
   readSettings,
   readCustomDomain,

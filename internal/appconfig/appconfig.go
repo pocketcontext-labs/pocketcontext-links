@@ -67,8 +67,8 @@ var Text = appserver.Text{
 	LegacyRecreateHint: "Use the release that created it, or start a new project with `pocketcontext-links init --db NEW_PATH`",
 	OAuthResourceName:  "PocketContext Links",
 	OAuthConsent: appserver.OAuthConsentText{
-		ConnectionsHTML: `<p>These apps can read, search, query, create, edit, pause, and archive your short links, tags, folders, and UTM templates and inspect click analytics through MCP tools. Revoke access to disconnect an app.</p>`,
-		RequestHTML:     `<p>This assistant will be able to read, search, query, create, edit, pause, archive, and delete short links, tags, folders, and UTM templates and inspect click analytics (no server administration or shell access).</p>`,
+		ConnectionsHTML: `<p>These apps can read, search, query, create, edit, pause, and archive your short links, campaigns, placements, tags, and UTM templates and inspect click analytics through MCP tools. Revoke access to disconnect an app.</p>`,
+		RequestHTML:     `<p>This assistant will be able to read, search, query, create, edit, pause, archive, and delete short links, campaigns, placements, tags, and UTM templates and inspect click analytics (no server administration or shell access).</p>`,
 		SignInHTML:      `If you are not signed in, open your fresh {{.Product}} sign-in link in another tab of this browser, then return here. You can also <a href="/" target="_blank" rel="noopener">open PocketContext Links</a> and sign in.`,
 		Page: appserver.OAuthPage{
 			BrandHTML:        oauthBrandHTML,

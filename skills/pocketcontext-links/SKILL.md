@@ -1,11 +1,11 @@
 # PocketContext Links
 
-Single-owner link-in-bio grid pages, custom domains, SEO/AEO, and privacy-first insights workspace.
+Single-owner short links, campaigns, link placements, custom domain routing, QR codes, and privacy-first click analytics workspace.
 
 ## Tools
 
-- `links_read`: `workspace.info`, `workspace.insights`, `page.list`, `page.get`, `page.insights`, `entry.list`, `template.list`, `events.list`, `settings.get`
-- `links_write`: `page.create`, `page.update`, `page.publish`, `page.unpublish`, `page.archive`, `page.restore`, `page.apply_template`, `block.create`, `block.update`, `block.move_resize`, `block.bulk_layout`, `block.archive`, `block.restore`, `block.delete`, `entry.archive`
-- `links_query`: read-only SQL SELECT over `link_pages`, `link_blocks`, `link_events`, `link_entries`, `link_assets`, `link_audit_events`
-- `links_search`: full-text search over `pages`, `blocks`, or `entries`
+- `links_read`: `workspace.info`, `custom_domain.get`, `link.list`, `link.get`, `analytics.get` (supports `link_id`, `campaign_id`, `tag_id`), `clicks.list`, `campaign.list`, `placement.list`, `tag.list`, `utm.list`, `events.list`, `settings.get`
+- `links_write`: `link.create`, `link.update`, `link.duplicate`, `link.toggle_disabled`, `link.archive`, `link.restore`, `link.delete`, `campaign.create`, `campaign.update`, `campaign.delete`, `placement.create`, `placement.update`, `placement.delete`, `tag.create`, `tag.update`, `tag.delete`, `utm.create`, `utm.update`, `utm.delete`, `settings.domain.set`
+- `links_query`: read-only SQL SELECT over `short_links`, `link_clicks`, `campaigns`, `link_placements`, `link_tags`, `utm_templates`, `link_assets`, `link_audit_events`
+- `links_search`: full-text search over `links`, `tags`, `campaigns`, or `placements`
 - `links_schema`: inspect readable tables and search indexes

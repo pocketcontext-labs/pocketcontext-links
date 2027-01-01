@@ -112,10 +112,11 @@ func TestSQLReaderDeniesSQLiteInternalsAndSecrets(t *testing.T) {
 	defer db.Close()
 	if _, err := db.Exec(`PRAGMA journal_mode=WAL;
 		CREATE TABLE users(id TEXT PRIMARY KEY, email TEXT, password TEXT, tokenKey TEXT);
-		CREATE TABLE short_links(id TEXT PRIMARY KEY, key TEXT, url TEXT, title TEXT, description TEXT, image_asset_id TEXT, image_url TEXT, proxy INTEGER, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, password_hash TEXT, has_password INTEGER, expires_at TEXT, expired_url TEXT, ios_url TEXT, android_url TEXT, geo_json TEXT, folder_id TEXT, tags_json TEXT, comments TEXT, do_index INTEGER, public_stats INTEGER, clicks_count INTEGER, last_clicked_at TEXT, disabled_at TEXT, archived_at TEXT, created TEXT, updated TEXT);
+		CREATE TABLE short_links(id TEXT PRIMARY KEY, key TEXT, url TEXT, title TEXT, description TEXT, image_asset_id TEXT, image_url TEXT, proxy INTEGER, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, password_hash TEXT, has_password INTEGER, expires_at TEXT, expired_url TEXT, ios_url TEXT, android_url TEXT, geo_json TEXT, campaign_id TEXT, tags_json TEXT, note TEXT, do_index INTEGER, public_stats INTEGER, clicks_count INTEGER, last_clicked_at TEXT, disabled_at TEXT, archived_at TEXT, created TEXT, updated TEXT);
 		CREATE TABLE link_clicks(id TEXT PRIMARY KEY, link_id TEXT, key TEXT, country TEXT, device TEXT, os TEXT, browser TEXT, referer TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, qr INTEGER, bot INTEGER, created TEXT);
 		CREATE TABLE link_tags(id TEXT PRIMARY KEY, name TEXT, color TEXT, created TEXT, updated TEXT);
-		CREATE TABLE link_folders(id TEXT PRIMARY KEY, name TEXT, description TEXT, created TEXT, updated TEXT);
+		CREATE TABLE campaigns(id TEXT PRIMARY KEY, name TEXT, description TEXT, created TEXT, updated TEXT);
+		CREATE TABLE link_placements(id TEXT PRIMARY KEY, link_id TEXT, channel TEXT, url TEXT, note TEXT, placed_at TEXT, created TEXT, updated TEXT);
 		CREATE TABLE utm_templates(id TEXT PRIMARY KEY, name TEXT, utm_source TEXT, utm_medium TEXT, utm_campaign TEXT, utm_term TEXT, utm_content TEXT, created TEXT, updated TEXT);
 		CREATE TABLE link_assets(id TEXT PRIMARY KEY, link_id TEXT, kind TEXT, sha256 TEXT, storage_key TEXT, mime_type TEXT, size_bytes INTEGER, archived_at TEXT, created TEXT, updated TEXT);
 		CREATE TABLE link_audit_events(id TEXT PRIMARY KEY, link_id TEXT, event_type TEXT, actor TEXT, reported_agent TEXT, detail_json TEXT, created TEXT);

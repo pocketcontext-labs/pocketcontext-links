@@ -4,7 +4,7 @@ Single-binary short links, custom domain routing, QR codes, and click analytics 
 
 ## Features
 
-- **Short links & routing**: Custom or generated short keys, UTM parameter templates, tags and folders, password-protected links, link expiration and click limits, iOS/Android/geo targeting, custom Open Graph social preview cards, and QR code export.
+- **Short links, campaigns & placements**: Custom or generated short keys, campaigns with aggregated click tracking, link placements (track where each link was published with channel, post URL, and notes), UTM parameter templates, tags, password-protected links, link expiration, iOS/Android/geo targeting, custom Open Graph social preview cards, and QR code export.
 - **Dedicated custom-domain isolation**: When hosted on PocketContext Drop with a custom domain (`DROP_CUSTOM_DOMAIN`), the custom domain is dedicated strictly to public short-link redirects (plus configurable root, 404, and expired fallback redirects), while the Studio UI, owner sign-in, and MCP endpoint remain private on your Drop workspace origin.
 - **Privacy-first click analytics**: Real-time click and QR-scan timeseries, country/device/OS/browser/referrer/UTM breakdowns, and bot filtering, queryable through the Studio UI, MCP, or read-only SQL.
 - **Agent-native via MCP & CLI**: Built-in **Connect & MCP** view with remote MCP OAuth 2.1 (`links_read`, `links_write`, `links_query`, `links_search`, `links_schema`), connected app revocation, native desktop OAuth redirect exceptions, CLI, and embedded agent skill.

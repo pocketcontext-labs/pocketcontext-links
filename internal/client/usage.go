@@ -33,11 +33,11 @@ Setup, server and backups:
                        install the agent skill with this computer's paths
 
 Links (reads use custom ops, SQL, and full-text search; every studio request needs a sign-in):
-  read OP [JSON|-]                   run a read op (workspace.info, link.list, link.get, analytics.get, clicks.list, tag.list, folder.list, utm.list)
+  read OP [JSON|-]                   run a read op (workspace.info, link.list, link.get, analytics.get, clicks.list, campaign.list, placement.list, tag.list, utm.list)
   write OP [JSON|-] [--idempotency-key KEY] [--agent NAME]
-                                     run a write op (link.*, tag.*, folder.*, utm.*, settings.domain.set)
-  search TERMS [--index links|tags|folders] [--limit N] [--offset N --generation G]
-                                     full-text search across links, tags, or folders
+                                     run a write op (link.*, campaign.*, placement.*, tag.*, utm.*, settings.domain.set)
+  search TERMS [--index links|tags|campaigns|placements] [--limit N] [--offset N --generation G]
+                                     full-text search across links, tags, campaigns, or placements
   sql|query SQL|-                    run one read-only SELECT
   whoami | schema                    the session's account ID; the readable schema
 

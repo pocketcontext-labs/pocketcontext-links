@@ -30,9 +30,10 @@ export interface ShortLink {
   ios_url?: string;
   android_url?: string;
   geo?: Record<string, string>;
-  folder_id?: string;
+  campaign_id?: string;
   tag_ids: string[];
-  comments?: string;
+  placements: LinkPlacement[];
+  note?: string;
   do_index: boolean;
   public_stats: boolean;
   clicks_count: number;
@@ -51,12 +52,26 @@ export interface LinkTag {
   created?: string;
 }
 
-export interface LinkFolder {
+export interface Campaign {
   id: string;
   name: string;
   description: string;
-  links_count?: number;
+  links_count: number;
+  total_clicks: number;
   created?: string;
+  updated?: string;
+}
+
+export interface LinkPlacement {
+  id?: string;
+  link_id?: string;
+  link_key?: string;
+  channel: string;
+  url?: string;
+  note?: string;
+  placed_at?: string;
+  created?: string;
+  updated?: string;
 }
 
 export interface UTMTemplate {
@@ -109,6 +124,7 @@ export interface AnalyticsData {
     url: string;
     clicks: number;
   }[];
+  campaigns: AnalyticsBucket[];
   countries: AnalyticsBucket[];
   devices: AnalyticsBucket[];
   os: AnalyticsBucket[];

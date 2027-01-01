@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	MaxAssetBytes  = 10 << 20
-	MaxTagsPerLink = 20
+	MaxAssetBytes        = 10 << 20
+	MaxTagsPerLink       = 20
+	MaxPlacementsPerLink = 50
 )
 
 var (
@@ -69,9 +70,10 @@ type ShortLink struct {
 	IOSURL        string            `json:"ios_url,omitempty"`
 	AndroidURL    string            `json:"android_url,omitempty"`
 	Geo           map[string]string `json:"geo,omitempty"`
-	FolderID      string            `json:"folder_id,omitempty"`
+	CampaignID    string            `json:"campaign_id,omitempty"`
 	TagIDs        []string          `json:"tag_ids"`
-	Comments      string            `json:"comments,omitempty"`
+	Placements    []LinkPlacement   `json:"placements"`
+	Note          string            `json:"note,omitempty"`
 	DoIndex       bool              `json:"do_index"`
 	PublicStats   bool              `json:"public_stats"`
 	ClicksCount   int64             `json:"clicks_count"`
@@ -91,13 +93,25 @@ type LinkTag struct {
 	Updated    string `json:"updated,omitempty"`
 }
 
-type LinkFolder struct {
+type Campaign struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	LinksCount  int    `json:"links_count,omitempty"`
+	LinksCount  int    `json:"links_count"`
+	TotalClicks int64  `json:"total_clicks"`
 	Created     string `json:"created,omitempty"`
 	Updated     string `json:"updated,omitempty"`
+}
+
+type LinkPlacement struct {
+	ID       string `json:"id"`
+	LinkID   string `json:"link_id"`
+	Channel  string `json:"channel"`
+	URL      string `json:"url,omitempty"`
+	Note     string `json:"note,omitempty"`
+	PlacedAt string `json:"placed_at,omitempty"`
+	Created  string `json:"created,omitempty"`
+	Updated  string `json:"updated,omitempty"`
 }
 
 type UTMTemplate struct {

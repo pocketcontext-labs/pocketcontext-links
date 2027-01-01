@@ -28,7 +28,7 @@ const (
 	mcpByteBudget    = 32 << 20
 )
 
-const mcpInstructions = `This server exposes a single-owner PocketContext Links workspace for short links, custom domain routing, QR codes, UTM parameters, targeting, and click analytics. Use links_read for workspace info, active custom domain status (custom_domain.get — custom domains themselves are configured in PocketContext Drop), short links, analytics, clicks, tags, folders, UTM templates, and settings; links_write to create, update, duplicate, pause, archive, or delete short links, tags, folders, UTM templates, and domain fallback redirects; links_schema for SQL-readable tables; links_query for read-only SQL SELECTs; and links_search for full-text search over links, tags, and folders. There is no shell, arbitrary file access, or server administration.`
+const mcpInstructions = `This server exposes a single-owner PocketContext Links workspace for short links, campaigns, link placements (where links are used), custom domain routing, QR codes, UTM parameters, targeting, and click analytics. Use links_read for workspace info, active custom domain status (custom_domain.get — custom domains themselves are configured in PocketContext Drop), short links, campaigns, placements, analytics (per link, campaign, or tag), clicks, tags, UTM templates, and settings; links_write to create, update, duplicate, pause, archive, or delete short links, campaigns, placements, tags, UTM templates, and domain fallback redirects; links_schema for SQL-readable tables; links_query for read-only SQL SELECTs; and links_search for full-text search over links, tags, campaigns, and placements. There is no shell, arbitrary file access, or server administration.`
 
 type mcpRequestContextKey struct{}
 type mcpCaller struct {
@@ -222,19 +222,19 @@ func addMCPTool[I any](server *mcp.Server, api http.Handler, cfg *appconfig.Publ
 }
 
 type mcpLinksReadInput struct {
-	Op    string         `json:"op" jsonschema:"workspace.info, custom_domain.get, link.list, link.get, analytics.get, clicks.list, tag.list, folder.list, utm.list, events.list, or settings.get"`
-	Input map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. link_id, key, period, search, tag_id, folder_id, archived, sort, limit, offset)"`
+	Op    string         `json:"op" jsonschema:"workspace.info, custom_domain.get, link.list, link.get, analytics.get, clicks.list, campaign.list, placement.list, tag.list, utm.list, events.list, or settings.get"`
+	Input map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. link_id, key, campaign_id, tag_id, channel, period, search, archived, sort, limit, offset)"`
 }
 
 type mcpLinksWriteInput struct {
-	Op             string         `json:"op" jsonschema:"link.create, link.update, link.duplicate, link.toggle_disabled, link.archive, link.restore, link.delete, tag.create, tag.update, tag.delete, folder.create, folder.update, folder.delete, utm.create, utm.update, utm.delete, or settings.domain.set"`
-	Input          map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. url, key, title, description, utm_source, utm_medium, utm_campaign, password, expires_at, ios_url, android_url, geo, tag_ids, folder_id)"`
+	Op             string         `json:"op" jsonschema:"link.create, link.update, link.duplicate, link.toggle_disabled, link.archive, link.restore, link.delete, campaign.create, campaign.update, campaign.delete, placement.create, placement.update, placement.delete, tag.create, tag.update, tag.delete, utm.create, utm.update, utm.delete, or settings.domain.set"`
+	Input          map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. url, key, title, description, note, campaign_id, placements, utm_source, utm_medium, utm_campaign, password, expires_at, ios_url, android_url, geo, tag_ids, placement_id, channel, placed_at)"`
 	IdempotencyKey string         `json:"idempotency_key,omitempty" jsonschema:"optional unique key to make retries safe"`
 	ReportedAgent  string         `json:"reported_agent,omitempty" jsonschema:"optional agent name recorded in link_audit_events"`
 }
 
 type mcpSearchInput struct {
-	Index      string `json:"index,omitempty" jsonschema:"search index: links, tags, or folders (default links)"`
+	Index      string `json:"index,omitempty" jsonschema:"search index: links, tags, campaigns, or placements (default links)"`
 	Query      string `json:"query" jsonschema:"search terms"`
 	Limit      int    `json:"limit,omitempty" jsonschema:"results per page, 1-100, default 20"`
 	Offset     int    `json:"offset,omitempty" jsonschema:"results to skip; needs generation from the first page"`
@@ -248,19 +248,19 @@ type mcpQueryInput struct {
 }
 
 func addMCPTools(server *mcp.Server, api http.Handler, cfg *appconfig.PublicConfig) {
-	addMCPTool(server, api, cfg, "links_read", "Read workspace info (including custom domain), short links, click analytics, tags, folders, UTM templates, or audit events.", true, func(c *Client, in mcpLinksReadInput) (any, error) {
+	addMCPTool(server, api, cfg, "links_read", "Read workspace info (including custom domain), short links, campaigns, placements, click analytics, tags, UTM templates, or audit events.", true, func(c *Client, in mcpLinksReadInput) (any, error) {
 		if strings.TrimSpace(in.Op) == "" {
 			return nil, mcpDiagnosticError("invalid_input", "op is required")
 		}
 		return c.LinksRead(strings.TrimSpace(in.Op), in.Input)
 	})
-	addMCPTool(server, api, cfg, "links_write", "Create, edit, duplicate, pause, archive, or delete short links, tags, folders, UTM templates, and domain redirect settings.", false, func(c *Client, in mcpLinksWriteInput) (any, error) {
+	addMCPTool(server, api, cfg, "links_write", "Create, edit, duplicate, pause, archive, or delete short links, campaigns, placements, tags, UTM templates, and domain redirect settings.", false, func(c *Client, in mcpLinksWriteInput) (any, error) {
 		if strings.TrimSpace(in.Op) == "" {
 			return nil, mcpDiagnosticError("invalid_input", "op is required")
 		}
 		return c.LinksAgentWrite(strings.TrimSpace(in.Op), in.Input, in.IdempotencyKey, in.ReportedAgent)
 	})
-	addMCPTool(server, api, cfg, "links_search", "Full-text search over short links, tags, or folders.", true, func(c *Client, in mcpSearchInput) (any, error) {
+	addMCPTool(server, api, cfg, "links_search", "Full-text search over short links, tags, campaigns, or placements.", true, func(c *Client, in mcpSearchInput) (any, error) {
 		return mcpSearch(c, cfg, in)
 	})
 	addMCPTool(server, api, cfg, "links_schema", "Show SQL-readable tables, columns, and search indexes.", true, func(c *Client, _ mcpSchemaInput) (any, error) {
@@ -284,7 +284,7 @@ func mcpSearch(c *Client, cfg *appconfig.PublicConfig, in mcpSearchInput) (any, 
 		known = known || name == index
 	}
 	if !known {
-		return nil, mcpDiagnosticError("invalid_input", "index must name a configured search index (links, tags, or folders)")
+		return nil, mcpDiagnosticError("invalid_input", "index must name a configured search index (links, tags, campaigns, or placements)")
 	}
 	limit := in.Limit
 	if limit == 0 {

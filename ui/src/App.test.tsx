@@ -44,7 +44,7 @@ describe("App Drop SSO callback fragment cleanup", () => {
       canonical_base_url: "https://links.example.test",
     });
     vi.spyOn(api, "readTags").mockResolvedValue({ tags: [] });
-    vi.spyOn(api, "readFolders").mockResolvedValue({ folders: [] });
+    vi.spyOn(api, "readCampaigns").mockResolvedValue({ campaigns: [] });
     vi.spyOn(api, "readUTMs").mockResolvedValue({ templates: [] });
     vi.spyOn(api, "readAnalytics").mockResolvedValue({
       period: "7d",
@@ -53,6 +53,7 @@ describe("App Drop SSO callback fragment cleanup", () => {
       bot_clicks: 0,
       timeseries: [],
       top_links: [],
+      campaigns: [],
       countries: [],
       devices: [],
       os: [],

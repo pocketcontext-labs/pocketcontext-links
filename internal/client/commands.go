@@ -519,7 +519,7 @@ func runData(c *Client, command string, a *args, pretty bool) error {
 		}
 		data, err = c.LinksAgentWrite(a.pos[0], input, a.flags["idempotency-key"], a.flags["agent"])
 	case "search":
-		if err := a.need(1, "search TERMS [--index pages|blocks|entries] [--limit N] [--offset N --generation G]"); err != nil {
+		if err := a.need(1, "search TERMS [--index links|tags|campaigns|placements] [--limit N] [--offset N --generation G]"); err != nil {
 			return err
 		}
 		o := SearchOptions{Index: a.flags["index"], Generation: a.flags["generation"]}

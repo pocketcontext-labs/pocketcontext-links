@@ -5,6 +5,7 @@ import {
   HardDriveDownload,
   Link2,
   LogOut,
+  Megaphone,
   Menu,
   Moon,
   Plug,
@@ -18,13 +19,14 @@ import Brand from "./Brand";
 import SignIn from "./SignIn";
 import { AppToastRegion, Button, toast } from "./components/ui/primitives";
 import type {
-  LinkFolder,
+  Campaign,
   LinkTag,
   ShortLink,
   UTMTemplate,
   WorkspaceInfo,
 } from "./links/types";
 import { LinksView } from "./features/LinksView";
+import { CampaignsView } from "./features/CampaignsView";
 import { AnalyticsView } from "./features/AnalyticsView";
 import { DomainsView, OrganizeView } from "./features/DomainsAndOrganize";
 import { ConnectView } from "./features/ConnectView";
@@ -62,13 +64,13 @@ export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null);
   const [links, setLinks] = useState<ShortLink[]>([]);
   const [tags, setTags] = useState<LinkTag[]>([]);
-  const [folders, setFolders] = useState<LinkFolder[]>([]);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [utmTemplates, setUtmTemplates] = useState<UTMTemplate[]>([]);
   const [connection, setConnection] = useState<ConnectionState>({
     kind: "checking",
   });
   const [search, setSearch] = useState("");
-  const [folderFilter, setFolderFilter] = useState("");
+  const [campaignFilter, setCampaignFilter] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [sort, setSort] = useState<"created" | "clicks" | "last_clicked">("created");
   const [showArchived, setShowArchived] = useState(false);
@@ -181,28 +183,28 @@ export default function App() {
   const loadAll = useCallback(async () => {
     if (!pb.authStore.isValid) return;
     try {
-      const [info, list, tagRes, folderRes, utmRes] = await Promise.all([
+      const [info, list, tagRes, campaignRes, utmRes] = await Promise.all([
         api.readWorkspaceInfo(),
         api.readLinks({
           search: search.trim() || undefined,
-          folder_id: folderFilter || undefined,
+          campaign_id: campaignFilter || undefined,
           tag_id: tagFilter || undefined,
           archived: showArchived,
           sort,
         }),
         api.readTags(),
-        api.readFolders(),
+        api.readCampaigns(),
         api.readUTMs(),
       ]);
       setWorkspace(info);
       setLinks(list.links || []);
       setTags(tagRes.tags || []);
-      setFolders(folderRes.folders || []);
+      setCampaigns(campaignRes.campaigns || []);
       setUtmTemplates(utmRes.templates || []);
     } catch (e) {
       toast({ title: "Could not load workspace", description: String(e) });
     }
-  }, [search, folderFilter, tagFilter, showArchived, sort]);
+  }, [search, campaignFilter, tagFilter, showArchived, sort]);
 
   useEffect(() => {
     if (signedIn && !oauthTarget) {
@@ -250,6 +252,7 @@ export default function App() {
 
   const navItems: { kind: AppRoute["kind"]; label: string; icon: React.ReactNode }[] = [
     { kind: "links", label: "Links", icon: <Link2 size={16} /> },
+    { kind: "campaigns", label: "Campaigns", icon: <Megaphone size={16} /> },
     { kind: "analytics", label: "Analytics", icon: <BarChart3 size={16} /> },
     { kind: "domains", label: "Domains", icon: <Globe size={16} /> },
     { kind: "organize", label: "Tags & UTMs", icon: <Tag size={16} /> },
@@ -379,11 +382,29 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 md:p-8 min-w-0">
-          {route.kind === "analytics" ? (
+          {route.kind === "campaigns" ? (
+            <CampaignsView
+              campaigns={campaigns}
+              onViewLinks={(campaignId) => {
+                setCampaignFilter(campaignId);
+                navigate({ kind: "links" });
+              }}
+              onOpenAnalytics={(campaignId) =>
+                navigate({ kind: "analytics", campaignId })
+              }
+              onReload={() => void loadAll()}
+            />
+          ) : route.kind === "analytics" ? (
             <AnalyticsView
               links={links}
+              campaigns={campaigns}
+              tags={tags}
               selectedLinkId={route.linkId}
+              selectedCampaignId={route.campaignId}
               onSelectLink={(linkId) => navigate({ kind: "analytics", linkId })}
+              onSelectCampaign={(campaignId) =>
+                navigate({ kind: "analytics", campaignId })
+              }
               onBackToLinks={() => navigate({ kind: "links" })}
             />
           ) : route.kind === "domains" ? (
@@ -391,7 +412,6 @@ export default function App() {
           ) : route.kind === "organize" ? (
             <OrganizeView
               tags={tags}
-              folders={folders}
               utmTemplates={utmTemplates}
               onReload={() => void loadAll()}
             />
@@ -405,11 +425,11 @@ export default function App() {
               workspace={workspace}
               links={links}
               tags={tags}
-              folders={folders}
+              campaigns={campaigns}
               search={search}
               onSearchChange={setSearch}
-              folderFilter={folderFilter}
-              onFolderFilterChange={setFolderFilter}
+              campaignFilter={campaignFilter}
+              onCampaignFilterChange={setCampaignFilter}
               tagFilter={tagFilter}
               onTagFilterChange={setTagFilter}
               sort={sort}
@@ -436,9 +456,10 @@ export default function App() {
         editing={editingLink}
         domainLabel={domainLabel}
         tags={tags}
-        folders={folders}
+        campaigns={campaigns}
         utmTemplates={utmTemplates}
         onSaved={() => void loadAll()}
+        onCampaignCreated={() => void loadAll()}
       />
       <QRModal link={qrLink} onClose={() => setQrLink(null)} />
       <BackupsDialog open={backupsOpen} onOpenChange={setBackupsOpen} />

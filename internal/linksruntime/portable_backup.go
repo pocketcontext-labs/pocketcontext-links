@@ -93,9 +93,7 @@ func ReconcileRestoredOwner(ctx context.Context, dbPath, ownerEmail string, loca
 			return err
 		}
 	}
-	if unpublishAll {
-		_, _ = db.ExecContext(ctx, "UPDATE link_pages SET status = 'draft' WHERE status = 'published'")
-	}
+	_ = unpublishAll
 	_ = localMode
 	return nil
 }

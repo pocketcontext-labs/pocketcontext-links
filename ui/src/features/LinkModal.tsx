@@ -6,6 +6,8 @@ import {
   Globe,
   Image as ImageIcon,
   Lock,
+  MapPin,
+  Megaphone,
   Plus,
   Smartphone,
   Tag,
@@ -19,7 +21,8 @@ import {
   buildDestinationPreview,
   randomKey,
   TAG_COLORS,
-  type LinkFolder,
+  type Campaign,
+  type LinkPlacement,
   type LinkTag,
   type ShortLink,
   type UTMTemplate,
@@ -37,6 +40,7 @@ import {
 } from "../components/ui/primitives";
 
 type GeoRow = { code: string; url: string };
+type PlacementRow = { id?: string; channel: string; url: string; note: string };
 
 export function LinkModal({
   open,
@@ -44,18 +48,20 @@ export function LinkModal({
   editing,
   domainLabel,
   tags,
-  folders,
+  campaigns,
   utmTemplates,
   onSaved,
+  onCampaignCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editing: ShortLink | null;
   domainLabel: string;
   tags: LinkTag[];
-  folders: LinkFolder[];
+  campaigns: Campaign[];
   utmTemplates: UTMTemplate[];
   onSaved: () => void;
+  onCampaignCreated?: () => void;
 }) {
   const [url, setUrl] = useState("");
   const [key, setKey] = useState("");
@@ -76,9 +82,13 @@ export function LinkModal({
   const [iosUrl, setIosUrl] = useState("");
   const [androidUrl, setAndroidUrl] = useState("");
   const [geoRows, setGeoRows] = useState<GeoRow[]>([]);
-  const [folderId, setFolderId] = useState("");
+  const [campaignId, setCampaignId] = useState("");
+  const [addingCampaign, setAddingCampaign] = useState(false);
+  const [newCampaignName, setNewCampaignName] = useState("");
+  const [creatingCampaign, setCreatingCampaign] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [comments, setComments] = useState("");
+  const [placements, setPlacements] = useState<PlacementRow[]>([]);
+  const [note, setNote] = useState("");
   const [doIndex, setDoIndex] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -87,6 +97,8 @@ export function LinkModal({
 
   useEffect(() => {
     if (!open) return;
+    setAddingCampaign(false);
+    setNewCampaignName("");
     if (editing) {
       setUrl(editing.url);
       setKey(editing.key);
@@ -109,9 +121,19 @@ export function LinkModal({
       setGeoRows(
         Object.entries(editing.geo || {}).map(([code, u]) => ({ code, url: u })),
       );
-      setFolderId(editing.folder_id || "");
+      setCampaignId(editing.campaign_id || "");
       setSelectedTags(editing.tag_ids || []);
-      setComments(editing.comments || "");
+      setPlacements(
+        editing.placements && editing.placements.length > 0
+          ? editing.placements.map((p: LinkPlacement) => ({
+              id: p.id,
+              channel: p.channel || "",
+              url: p.url || "",
+              note: p.note || "",
+            }))
+          : [{ channel: "", url: "", note: "" }],
+      );
+      setNote(editing.note || "");
       setDoIndex(Boolean(editing.do_index));
       setOpenSec({
         utm: Boolean(editing.utm_source || editing.utm_medium || editing.utm_campaign),
@@ -140,13 +162,34 @@ export function LinkModal({
       setIosUrl("");
       setAndroidUrl("");
       setGeoRows([]);
-      setFolderId("");
+      setCampaignId("");
       setSelectedTags([]);
-      setComments("");
+      setPlacements([{ channel: "", url: "", note: "" }]);
+      setNote("");
       setDoIndex(false);
       setOpenSec({});
     }
   }, [open, editing]);
+
+  const handleQuickCreateCampaign = async () => {
+    const trimmed = newCampaignName.trim();
+    if (!trimmed) return;
+    setCreatingCampaign(true);
+    try {
+      const res = await api.writeOp<{ campaign: Campaign }>("campaign.create", {
+        name: trimmed,
+      });
+      setCampaignId(res.campaign.id);
+      setNewCampaignName("");
+      setAddingCampaign(false);
+      toast({ title: "Campaign created", description: res.campaign.name });
+      onCampaignCreated?.();
+    } catch (err) {
+      toast({ title: "Could not create campaign", description: String(err) });
+    } finally {
+      setCreatingCampaign(false);
+    }
+  };
 
   const toggleSec = (name: string) =>
     setOpenSec((p) => ({ ...p, [name]: !p[name] }));
@@ -199,9 +242,17 @@ export function LinkModal({
         ios_url: iosUrl.trim(),
         android_url: androidUrl.trim(),
         geo,
-        folder_id: folderId,
+        campaign_id: campaignId,
         tag_ids: selectedTags,
-        comments: comments.trim(),
+        placements: placements
+          .map((p) => ({
+            ...(p.id ? { id: p.id } : {}),
+            channel: p.channel.trim(),
+            url: p.url.trim(),
+            note: p.note.trim(),
+          }))
+          .filter((p) => p.channel || p.url || p.note),
+        note: note.trim(),
         do_index: doIndex,
       };
       if (password.trim()) {
@@ -293,31 +344,159 @@ export function LinkModal({
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium flex items-center gap-1">
+                      <Megaphone size={12} /> Campaign
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAddingCampaign((v) => !v)}
+                      className="text-[11px] font-medium text-[var(--pc-accent)] hover:underline bg-transparent border-0 p-0 cursor-pointer"
+                    >
+                      {addingCampaign ? "Cancel" : "+ New campaign"}
+                    </button>
+                  </div>
+                  {addingCampaign ? (
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={newCampaignName}
+                        onChange={(e) => setNewCampaignName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleQuickCreateCampaign();
+                          }
+                        }}
+                        placeholder="e.g. monolith-vs-k8s"
+                        className="pc-input text-xs flex-1"
+                        autoFocus
+                      />
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={creatingCampaign || !newCampaignName.trim()}
+                        onClick={() => void handleQuickCreateCampaign()}
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  ) : (
+                    <select
+                      value={campaignId}
+                      onChange={(e) => setCampaignId(e.target.value)}
+                      className="pc-select"
+                    >
+                      <option value="">No campaign</option>
+                      {campaigns.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
                 <label className="block space-y-1">
-                  <span className="text-xs font-medium">Folder</span>
-                  <select
-                    value={folderId}
-                    onChange={(e) => setFolderId(e.target.value)}
-                    className="pc-select"
-                  >
-                    <option value="">No folder</option>
-                    {folders.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block space-y-1">
-                  <span className="text-xs font-medium">Comments / note</span>
+                  <span className="text-xs font-medium">Note</span>
                   <input
                     type="text"
-                    value={comments}
-                    onChange={(e) => setComments(e.target.value)}
-                    placeholder="Internal campaign note"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Internal note (visible in list)"
                     className="pc-input"
                   />
                 </label>
+              </div>
+
+              {/* Placements ("Where it's used") */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium flex items-center gap-1">
+                    <MapPin size={12} /> Where it&apos;s used (Placements)
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setPlacements((prev) => [
+                        ...prev,
+                        { channel: "", url: "", note: "" },
+                      ])
+                    }
+                  >
+                    <Plus size={12} /> Add placement
+                  </Button>
+                </div>
+                <div className="space-y-2">
+                  {placements.map((row, idx) => (
+                    <div
+                      key={row.id || idx}
+                      className="grid grid-cols-1 sm:grid-cols-[135px_1fr_auto] gap-1.5 items-center"
+                    >
+                      <input
+                        type="text"
+                        className="pc-input text-xs"
+                        placeholder="Channel (e.g. r/k8s, X)"
+                        value={row.channel}
+                        onChange={(e) =>
+                          setPlacements((prev) =>
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, channel: e.target.value } : x,
+                            ),
+                          )
+                        }
+                      />
+                      <div className="flex gap-1.5 min-w-0">
+                        <input
+                          type="url"
+                          className="pc-input text-xs flex-1 min-w-0"
+                          placeholder="Post or page URL (optional)"
+                          value={row.url}
+                          onChange={(e) =>
+                            setPlacements((prev) =>
+                              prev.map((x, i) =>
+                                i === idx ? { ...x, url: e.target.value } : x,
+                              ),
+                            )
+                          }
+                        />
+                        <input
+                          type="text"
+                          className="pc-input text-xs w-[110px] hidden sm:block"
+                          placeholder="Note"
+                          value={row.note}
+                          onChange={(e) =>
+                            setPlacements((prev) =>
+                              prev.map((x, i) =>
+                                i === idx ? { ...x, note: e.target.value } : x,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                      {placements.length > 1 || row.channel || row.url || row.note ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Remove placement"
+                          onClick={() =>
+                            setPlacements((prev) => {
+                              const next = prev.filter((_, i) => i !== idx);
+                              return next.length > 0
+                                ? next
+                                : [{ channel: "", url: "", note: "" }];
+                            })
+                          }
+                        >
+                          <Trash2 size={13} />
+                        </Button>
+                      ) : (
+                        <div className="w-8" />
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
 
               {tags.length > 0 && (

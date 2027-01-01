@@ -10,6 +10,8 @@ import {
   Globe,
   Link2,
   Lock,
+  MapPin,
+  Megaphone,
   Pause,
   Pencil,
   Play,
@@ -25,7 +27,7 @@ import { api } from "../api";
 import {
   hostOf,
   TAG_COLORS,
-  type LinkFolder,
+  type Campaign,
   type LinkTag,
   type ShortLink,
   type WorkspaceInfo,
@@ -36,11 +38,11 @@ export function LinksView({
   workspace,
   links,
   tags,
-  folders,
+  campaigns,
   search,
   onSearchChange,
-  folderFilter,
-  onFolderFilterChange,
+  campaignFilter,
+  onCampaignFilterChange,
   tagFilter,
   onTagFilterChange,
   sort,
@@ -57,11 +59,11 @@ export function LinksView({
   workspace: WorkspaceInfo | null;
   links: ShortLink[];
   tags: LinkTag[];
-  folders: LinkFolder[];
+  campaigns: Campaign[];
   search: string;
   onSearchChange: (v: string) => void;
-  folderFilter: string;
-  onFolderFilterChange: (v: string) => void;
+  campaignFilter: string;
+  onCampaignFilterChange: (v: string) => void;
   tagFilter: string;
   onTagFilterChange: (v: string) => void;
   sort: "created" | "clicks" | "last_clicked";
@@ -77,6 +79,10 @@ export function LinksView({
 }) {
   const [copiedId, setCopiedId] = useState("");
   const tagMap = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
+  const campaignMap = useMemo(
+    () => new Map(campaigns.map((c) => [c.id, c])),
+    [campaigns],
+  );
 
   const copyShort = async (link: ShortLink) => {
     try {
@@ -174,20 +180,20 @@ export function LinksView({
             type="search"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search key, destination URL, or note…"
+            placeholder="Search key, destination URL, placement, or note…"
             className="pc-input pl-8"
           />
         </div>
-        {folders.length > 0 && (
+        {campaigns.length > 0 && (
           <select
-            value={folderFilter}
-            onChange={(e) => onFolderFilterChange(e.target.value)}
+            value={campaignFilter}
+            onChange={(e) => onCampaignFilterChange(e.target.value)}
             className="pc-select !w-auto text-xs"
           >
-            <option value="">All folders</option>
-            {folders.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
+            <option value="">All campaigns</option>
+            {campaigns.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
               </option>
             ))}
           </select>
@@ -300,6 +306,23 @@ export function LinksView({
                         <Timer size={11} /> Expiring
                       </span>
                     )}
+                    {link.campaign_id && campaignMap.has(link.campaign_id) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onCampaignFilterChange(
+                            campaignFilter === link.campaign_id
+                              ? ""
+                              : link.campaign_id!,
+                          )
+                        }
+                        title="Filter by campaign"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border border-[var(--pc-accent)]/35 bg-[var(--pc-accent-soft)] text-[var(--pc-accent)] cursor-pointer hover:opacity-85"
+                      >
+                        <Megaphone size={10} />
+                        {campaignMap.get(link.campaign_id)!.name}
+                      </button>
+                    )}
                     {link.tag_ids.map((tid) => {
                       const t = tagMap.get(tid);
                       if (!t) return null;
@@ -322,6 +345,49 @@ export function LinksView({
                     </span>
                     <span className="shrink-0 opacity-60">· {hostOf(link.url)}</span>
                   </div>
+
+                  {((link.placements && link.placements.length > 0) || link.note) && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-[var(--pc-text-muted)]">
+                      {(link.placements || []).map((p, idx) => {
+                        const label = p.channel || (p.url ? hostOf(p.url) : "Placement");
+                        const titleText = p.note
+                          ? `${p.url ? `${p.url} — ` : ""}${p.note}`
+                          : p.url || label;
+                        if (p.url) {
+                          return (
+                            <a
+                              key={p.id || idx}
+                              href={p.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={titleText}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[var(--pc-border)] bg-[var(--pc-surface-subtle)]/70 hover:border-[var(--pc-accent)] hover:text-[var(--pc-accent)] text-[11px] font-medium text-[var(--pc-text)] no-underline transition-colors"
+                            >
+                              <MapPin size={10} className="text-[var(--pc-accent)] shrink-0" />
+                              <span className="max-w-[200px] truncate">{label}</span>
+                              <ExternalLink size={10} className="opacity-70 shrink-0" />
+                            </a>
+                          );
+                        }
+                        return (
+                          <span
+                            key={p.id || idx}
+                            title={titleText}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[var(--pc-border)] bg-[var(--pc-surface-subtle)]/50 text-[11px] font-medium text-[var(--pc-text-muted)]"
+                          >
+                            <MapPin size={10} className="shrink-0" />
+                            <span className="max-w-[200px] truncate">{label}</span>
+                          </span>
+                        );
+                      })}
+                      {link.note && (
+                        <span className="text-[11px] text-[var(--pc-text-muted)] truncate max-w-md" title={link.note}>
+                          {link.placements?.length ? "· " : ""}
+                          {link.note}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Right controls */}

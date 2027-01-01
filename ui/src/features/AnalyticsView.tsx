@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Bot,
@@ -10,7 +10,9 @@ import { api } from "../api";
 import type {
   AnalyticsBucket,
   AnalyticsData,
+  Campaign,
   ClickRecord,
+  LinkTag,
   ShortLink,
 } from "../links/types";
 import { Button } from "../components/ui/primitives";
@@ -25,28 +27,53 @@ const PERIODS: { id: "24h" | "7d" | "30d" | "90d" | "all"; label: string }[] = [
 
 export function AnalyticsView({
   links,
+  campaigns,
+  tags,
   selectedLinkId,
+  selectedCampaignId,
   onSelectLink,
+  onSelectCampaign,
   onBackToLinks,
 }: {
   links: ShortLink[];
+  campaigns: Campaign[];
+  tags: LinkTag[];
   selectedLinkId?: string;
+  selectedCampaignId?: string;
   onSelectLink: (linkId?: string) => void;
+  onSelectCampaign: (campaignId?: string) => void;
   onBackToLinks: () => void;
 }) {
   const [period, setPeriod] = useState<"24h" | "7d" | "30d" | "90d" | "all">("30d");
+  const [tagId, setTagId] = useState("");
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [clicks, setClicks] = useState<ClickRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   const selectedLink = links.find((l) => l.id === selectedLinkId);
+  const selectedCampaign = campaigns.find((c) => c.id === selectedCampaignId);
+
+  const selectableLinks = useMemo(() => {
+    if (!selectedCampaignId) return links;
+    return links.filter((l) => l.campaign_id === selectedCampaignId);
+  }, [links, selectedCampaignId]);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     Promise.all([
-      api.readAnalytics({ link_id: selectedLinkId || "", period }),
-      api.readClicks(selectedLinkId, 30),
+      api.readAnalytics({
+        link_id: selectedLinkId || "",
+        campaign_id: selectedLinkId ? "" : selectedCampaignId || "",
+        tag_id: tagId || "",
+        period,
+      }),
+      api.readClicks({
+        link_id: selectedLinkId || "",
+        campaign_id: selectedLinkId ? "" : selectedCampaignId || "",
+        tag_id: tagId || "",
+        limit: 30,
+      }),
     ])
       .then(([an, cl]) => {
         if (!active) return;
@@ -59,47 +86,100 @@ export function AnalyticsView({
     return () => {
       active = false;
     };
-  }, [selectedLinkId, period]);
+  }, [selectedLinkId, selectedCampaignId, tagId, period]);
 
   const maxBucket = Math.max(
     1,
     ...(data?.timeseries || []).map((t) => t.clicks),
   );
 
+  const csvParams = new URLSearchParams();
+  if (selectedLinkId) csvParams.set("link_id", selectedLinkId);
+  else if (selectedCampaignId) csvParams.set("campaign_id", selectedCampaignId);
+  if (tagId) csvParams.set("tag_id", tagId);
+  const csvQuery = csvParams.toString() ? `?${csvParams.toString()}` : "";
+  const csvName = selectedLink
+    ? `clicks-${selectedLink.key}.csv`
+    : selectedCampaign
+      ? `clicks-${selectedCampaign.name}.csv`
+      : "clicks-all.csv";
+
+  const campaignIdByName = useMemo(
+    () => new Map(campaigns.map((c) => [c.name, c.id])),
+    [campaigns],
+  );
+
   return (
     <div className="max-w-5xl mx-auto space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          {selectedLinkId && (
+          {(selectedLinkId || selectedCampaignId) && (
             <Button variant="ghost" size="icon" onClick={onBackToLinks} aria-label="Back">
               <ArrowLeft size={16} />
             </Button>
           )}
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold tracking-tight truncate">
-              {selectedLink ? `Analytics · /${selectedLink.key}` : "Analytics"}
+              {selectedLink
+                ? `Analytics · /${selectedLink.key}`
+                : selectedCampaign
+                  ? `Analytics · ${selectedCampaign.name}`
+                  : "Analytics"}
             </h1>
             <p className="text-xs text-[var(--pc-text-muted)] truncate">
               {selectedLink
                 ? `${selectedLink.short_url} → ${selectedLink.url}`
-                : "Privacy-first click analytics across all short links (zero cookies, zero raw IP storage)."}
+                : selectedCampaign
+                  ? selectedCampaign.description ||
+                    `Aggregated clicks across all links in campaign ${selectedCampaign.name}.`
+                  : "Privacy-first click analytics across all short links (zero cookies, zero raw IP storage)."}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {campaigns.length > 0 && (
+            <select
+              value={selectedCampaignId || ""}
+              onChange={(e) => onSelectCampaign(e.target.value || undefined)}
+              className="pc-select !w-auto text-xs"
+            >
+              <option value="">All campaigns</option>
+              {campaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.total_clicks})
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
             value={selectedLinkId || ""}
             onChange={(e) => onSelectLink(e.target.value || undefined)}
             className="pc-select !w-auto text-xs"
           >
             <option value="">All links</option>
-            {links.map((l) => (
+            {selectableLinks.map((l) => (
               <option key={l.id} value={l.id}>
                 /{l.key} ({l.clicks_count})
               </option>
             ))}
           </select>
+
+          {tags.length > 0 && (
+            <select
+              value={tagId}
+              onChange={(e) => setTagId(e.target.value)}
+              className="pc-select !w-auto text-xs"
+            >
+              <option value="">All tags</option>
+              {tags.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          )}
 
           <div className="flex items-center gap-0.5 rounded-lg border border-[var(--pc-border)] p-0.5 bg-[var(--pc-surface)]">
             {PERIODS.map((p) => (
@@ -123,8 +203,8 @@ export function AnalyticsView({
             size="sm"
             onClick={() =>
               void api.downloadAuthenticated(
-                `/api/links/export/clicks.csv${selectedLinkId ? `?link_id=${encodeURIComponent(selectedLinkId)}` : ""}`,
-                `clicks-${selectedLink?.key || "all"}.csv`,
+                `/api/links/export/clicks.csv${csvQuery}`,
+                csvName,
               )
             }
           >
@@ -196,7 +276,7 @@ export function AnalyticsView({
         {!selectedLinkId && (
           <div className="pc-card p-4 space-y-2.5">
             <div className="text-xs font-semibold uppercase tracking-wider text-[var(--pc-text-muted)]">
-              Top Links
+              {selectedCampaign ? `Links in ${selectedCampaign.name}` : "Top Links"}
             </div>
             {(data?.top_links || []).length === 0 ? (
               <p className="text-xs text-[var(--pc-text-muted)]">No data yet</p>
@@ -216,6 +296,34 @@ export function AnalyticsView({
                 ))}
               </ul>
             )}
+          </div>
+        )}
+        {!selectedLinkId && !selectedCampaignId && (data?.campaigns?.length || 0) > 0 && (
+          <div className="pc-card p-4 space-y-2.5">
+            <div className="text-xs font-semibold uppercase tracking-wider text-[var(--pc-text-muted)]">
+              Campaigns
+            </div>
+            <ul className="space-y-2 text-sm">
+              {(data?.campaigns || []).map((cb) => {
+                const cid = campaignIdByName.get(cb.label);
+                return (
+                  <li key={cb.label} className="flex items-center justify-between gap-2">
+                    {cid ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelectCampaign(cid)}
+                        className="text-left text-xs font-medium text-[var(--pc-accent)] hover:underline bg-transparent border-0 p-0 cursor-pointer truncate"
+                      >
+                        {cb.label}
+                      </button>
+                    ) : (
+                      <span className="text-xs font-medium truncate">{cb.label}</span>
+                    )}
+                    <span className="font-mono text-xs font-semibold">{cb.count}</span>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         )}
         <BreakdownCard title="Referrers" rows={data?.referers || []} />

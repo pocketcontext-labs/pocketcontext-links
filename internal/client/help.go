@@ -63,13 +63,13 @@ var commandHelp = map[string]helpEntry{
 		"pocketcontext-links sql \"SELECT key, url, clicks_count FROM short_links ORDER BY clicks_count DESC LIMIT 20\""},
 	"query": {"query SQL|-", "Alias of sql.", "pocketcontext-links query \"SELECT country, count(*) FROM link_clicks WHERE bot = 0 GROUP BY country\""},
 	"read": {"read OP [JSON|-]",
-		"Call a Links read operation: workspace.info, link.list, link.get, analytics.get, clicks.list, tag.list, folder.list, utm.list, settings.get, or events.list.",
+		"Call a Links read operation: workspace.info, custom_domain.get, link.list, link.get, analytics.get, clicks.list, campaign.list, placement.list, tag.list, utm.list, settings.get, or events.list.",
 		"pocketcontext-links read link.list"},
 	"write": {"write OP [JSON|-] [--idempotency-key KEY] [--agent NAME]",
-		"Call a Links write operation through /api/links/agent-write: link.create, link.update, link.duplicate, link.toggle_disabled, link.archive, link.restore, link.delete, tag.*, folder.*, utm.*, or settings.domain.set.",
+		"Call a Links write operation through /api/links/agent-write: link.create, link.update, link.duplicate, link.toggle_disabled, link.archive, link.restore, link.delete, campaign.*, placement.*, tag.*, utm.*, or settings.domain.set.",
 		"pocketcontext-links write link.create '{\"url\":\"https://example.com\",\"key\":\"launch\"}'"},
-	"search": {"search TERMS [--index links|tags|folders] [--limit N] [--offset N --generation G]",
-		"Full-text search across short links, tags, or folders (1-16 terms). Prints {\"query\", \"generation\", \"results\", \"hasMore\", \"nextOffset\"}.",
+	"search": {"search TERMS [--index links|tags|campaigns|placements] [--limit N] [--offset N --generation G]",
+		"Full-text search across short links, tags, campaigns, or placements (1-16 terms). Prints {\"query\", \"generation\", \"results\", \"hasMore\", \"nextOffset\"}.",
 		"pocketcontext-links search \"launch\" --index links --limit 10"},
 }
 
